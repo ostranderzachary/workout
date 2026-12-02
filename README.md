@@ -240,7 +240,7 @@ A short bodyweight challenge you can do at home or in the office, any time of da
 
 - **The four:** 60 push-ups, 60 squats, a 3-minute plank and 100 V-sits. (Until December 2026 it was 100 push-ups and 100 squats; a challenge still on those numbers moved to 60 and 60 from that day, and earlier days kept the targets they had.)
 - **Starting it:** the first time, a card on Today offers **Start today** (or **Not for me**). It's also under **+ → Daily challenge** and **You → Daily challenge** (On / Off).
-- **Logging:** **+ → Daily challenge**, or tap the card on Today. Each exercise has its count and a bar, with **+10**, **+20** and **+25** buttons (and **−10** to fix a mistake). The plank has a timer: **Start plank**, hold, **Stop** adds the time, and the soft chime plays when the day's plank target is reached; **−30s** / **+30s** adjust it by hand. Closing the sheet with the timer running logs the time.
+- **Logging:** **+ → Daily challenge**, or tap the card on Today. Each exercise has its count and a bar, with **+10**, **+20** and **+25** buttons (and **−10** to fix a mistake). The plank has a timer: **Start plank**, hold, **Stop** adds the time (the screen stays on while it runs, so the phone doesn't lock mid-plank), and the soft chime plays when the day's plank target is reached; **−30s** / **+30s** adjust it by hand. Closing the sheet with the timer running logs the time.
 - **Today:** the card shows four rings (for example "45 / 60") and what's at stake: "+90 XP from sets so far. Finish today for +60 XP (a 2-day streak). Missing today costs 15 XP." It turns gold when you're done ("Done for today: +200 XP (+140 from sets, +60 bonus with your 2-day streak)").
 - **Each tap says what it earned,** for example "+10 XP · Push-ups done for today, 2 to go." Reaching a new level mid-challenge brings up the level-up celebration (and voice), as in the gym.
 - **It counts as a workout day.** A day with all four done counts toward your weekly workout-days goal, the weekly streak and missed-day penalties, just like a day with a logged workout: it lights up that day's dot on Today ("3 of 4 days this week"), and shows on the History calendar with a diamond. A challenge and a workout on the same day count as one day. A partly done challenge still earns its set XP but isn't a workout day.
@@ -378,7 +378,7 @@ On the You tab, **Backup and restore → Export backup** saves a single `.json` 
 
 On another phone or browser, choose **Import backup** and pick that file. Forged shows what's in it, then lets you choose:
 
-- **Merge into this device:** adds the backup's workouts and weigh-ins and keeps what's already there. The same workout is never added twice, and this device's goals and settings stay as they are.
+- **Merge into this device:** adds the backup's workouts, weigh-ins, boss fights and daily challenge days, and keeps what's already there. The same workout or fight is never added twice; on a day both have, this device's weigh-in and challenge reps win. The backup only knows up to when it was saved, so a challenge it had running counts up to then, and the days between aren't counted as missed. This device's goals, challenge targets and settings stay as they are.
 - **Replace everything:** makes this device match the backup exactly, including goals and settings.
 
 Nothing changes until you pick one.

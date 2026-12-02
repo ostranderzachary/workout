@@ -1825,8 +1825,12 @@ function chLedger() {
     if (k > todayK) continue;
     const xs = chSetsOf(d).filter(x => x.sets > 0), sets = xs.reduce((a, x) => a + x.sets, 0), xp = chSetXP(d);
     if (!xp) continue;
-    const parts = xs.map(x => [`${x.it.name} · ${x.it.sec ? mmss(x.v) : `${fmt(x.v)} reps`} = ${plural(x.sets, "set")}`, Math.round(x.sets * setXP(0, "lb"))]);
-    if (sets > XP.maxSets) parts.push([`The first ${XP.maxSets} sets a day count`, xp - parts.reduce((a, x) => a + x[1], 0)]);
+    // The breakdown's wording is only put together when the XP list shows it (this runs on every redraw)
+    const parts = () => {
+      const r = xs.map(x => [`${x.it.name} · ${x.it.sec ? mmss(x.v) : `${fmt(x.v)} reps`} = ${plural(x.sets, "set")}`, Math.round(x.sets * setXP(0, "lb"))]);
+      if (sets > XP.maxSets) r.push([`The first ${XP.maxSets} sets a day count`, xp - r.reduce((a, x) => a + x[1], 0)]);
+      return r;
+    };
     entries.push({ date: k, label: "Daily challenge", xp, text: "Daily challenge sets", ch: true, work: true, sets, parts });
   }
   return { entries, streak };
@@ -2382,7 +2386,9 @@ const nextTitle = L => TITLES.find(([l]) => l > L);
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = n => (Math.round(n * 10) / 10).toLocaleString();
+// One shared formatter: calling toLocaleString on every number was the slowest part of a redraw. Same output.
+const NUM_FMT = new Intl.NumberFormat();
+const fmt = n => NUM_FMT.format(Math.round(n * 10) / 10);
 const distUnit = () => prefs.dist || "mi";
 const toUnit = (d, from) => { const to = distUnit(); return from === to ? d : from === "km" ? d / 1.609344 : d * 1.609344; };
 /* Running, walking and hiking are measured by pace (min per mi/km); cycling by speed. */
@@ -3193,7 +3199,7 @@ function xpItemsHTML(b, by, label, keyOf, id = "xpItems") {
         <span class="wk-ic${a ? " cardio" : ""}">${a ? ic(actIc(w.activity), a[0]) : ic("lift", "Lift")}</span><span class="xi-t"><b>${esc(title)}</b><small>${esc(when(w))}</small></span><span class="xi-xp num">${sign(xpFor(w))}</span></button>
       <ul class="xi-sub">${xpParts(w).map(([t, x]) => `<li><span>${esc(t)}</span><span class="num">${sign(x)}</span></li>`).join("")}</ul></li>`;
   }).concat(es.filter(e => e.work).map(e => `<li class="xi"><div class="xi-main"><span class="wk-ic">${ic("challenge", "Daily challenge")}</span><span class="xi-t"><b>Daily challenge · ${esc(plural(e.sets, "set"))}</b><small>${esc((by === "day" ? "" : shortDate(e.date) + " · ") + (e.date === ymd(today()) ? "so far today" : "sets at 10 XP each"))}</small></span><span class="xi-xp num">${sign(e.xp)}</span></div>
-      <ul class="xi-sub">${e.parts.map(([t, x]) => `<li><span>${esc(t)}</span><span class="num">${sign(x)}</span></li>`).join("")}</ul></li>`)).concat(es.filter(e => !e.work).map(e => {
+      <ul class="xi-sub">${e.parts().map(([t, x]) => `<li><span>${esc(t)}</span><span class="num">${sign(x)}</span></li>`).join("")}</ul></li>`)).concat(es.filter(e => !e.work).map(e => {
     const kind = e.boss ? ["boss", "Boss", "boss"] : e.xp < 0 ? ["pen", "Penalty", e.ch ? "challenge" : "penalty"] : e.ch ? ["bonus", "Daily challenge", "challenge"] : ["bonus", "Bonus", "bonus"];
     const note = e.boss ? (by === "day" ? "" : shortDate(e.date)) : e.label + (e.date === ymd(today()) && !e.boss ? " · so far" : "");
     return `<li class="xi"><div class="xi-main"><span class="wk-ic ${kind[0]}">${ic(kind[2], kind[1])}</span><span class="xi-t"><b>${esc(e.text)}</b>${note ? `<small>${esc(note)}</small>` : ""}</span><span class="xi-xp num${e.xp < 0 ? " neg" : ""}">${sign(e.xp)}</span></div></li>`;
@@ -4146,6 +4152,10 @@ function suggestion() {
   // Each muscle: sets still to go this week, and days since a lift last worked it (as a main or helper muscle)
   const last = {};
   for (const w of real) { if (isCardio(w)) continue; for (const x of w.exercises || []) for (const m of [...(x.p || []), ...(x.s || [])]) if (!last[m] || w.date > last[m]) last[m] = w.date; }
+  for (const [k, d] of Object.entries((chCfg() || {}).days || {})) {
+    if (k > todayK) continue;
+    for (const x of chSetsOf(d)) if (x.sets > 0) for (const m of [...LIB[x.it.ex][0], ...LIB[x.it.ex][1]]) if (!last[m] || k > last[m]) last[m] = k;
+  }
   const ms = M_IDS.map(m => {
     const goal = Number(g.sets[m]) || 0, done = c.lift[m] ? c.lift[m].v : 0;
     return { m, goal, done, left: Math.max(0, Math.round((goal - done) * 10) / 10), days: last[m] ? Math.round((t - parse(last[m])) / 864e5) : null };
@@ -4680,7 +4690,7 @@ function renderSheet() {
   if (same) { const b = root.querySelector(".sheet-body"), sh = root.querySelector(".sheet"); if (b) b.scrollTop = keep[0]; if (sh) sh.scrollTop = keep[1]; }
   root.dataset.kind = S.sheet;
   persistDraft();
-  keepAwake(S.sheet === "gym");
+  keepAwake(wantAwake());
   syncRestSound();
 }
 
@@ -4688,7 +4698,7 @@ function renderSheet() {
 /* Each tap is saved straight away. (It used to wait 0.4s to group quick taps, but a sync finishing in that gap
    replaced the challenge with the account's older copy, so the reps were lost.) Saving queues the change for the
    account at once, and a sync that's already running lays queued changes over what it downloads. */
-function chSave() { Promise.resolve(Store.saveGoals(S.goals)).catch(() => toast("Couldn't save the daily challenge. Check your connection.")); }
+function chSave() { S.goalsSaved = true; Promise.resolve(Store.saveGoals(S.goals)).catch(() => toast("Couldn't save the daily challenge. Check your connection.")); }
 function chEnsure() { if (!S.goals.challenge) S.goals.challenge = { v: 2, spans: [], targets: { ...CH_TARGETS }, days: {} }; return S.goals.challenge; }
 function chStart() {
   const c = chEnsure(), k = ymd(today()), last = c.spans[c.spans.length - 1];
@@ -5152,7 +5162,7 @@ document.addEventListener("visibilitychange", () => {
 });
 // The first tap after coming back (anywhere, not just Done) turns the sound back on and rebooks the rest's chime
 document.addEventListener("pointerdown", () => {
-  if (!audioStale || prefs.restSound === false || !S.draft || !S.draft.gym) return;
+  if (!audioStale || prefs.restSound === false || !((S.draft && S.draft.gym) || S.sheet === "challenge")) return;
   unlockAudio(); syncRestSound();
   const h = $("gymSoundHint"); if (h) h.remove();
 }, true);
@@ -5200,16 +5210,18 @@ setInterval(() => {
 }, 250);
 /* Keep the screen on in gym mode, where the browser supports it. */
 let wakeLock = null, wakeAsk = false;
+// The screen stays on in gym mode and while the plank timer runs
+const wantAwake = () => S.sheet === "gym" || !!S.plank;
 async function keepAwake(on) {
   try {
     if (on && !wakeLock && !wakeAsk && navigator.wakeLock && document.visibilityState === "visible") {
       wakeAsk = true; wakeLock = await navigator.wakeLock.request("screen"); wakeAsk = false;
       wakeLock.addEventListener("release", () => { wakeLock = null; });
-      if (S.sheet !== "gym") keepAwake(false);
+      if (!wantAwake()) keepAwake(false);
     } else if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
   } catch { wakeAsk = false; wakeLock = null; }
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.sheet === "gym") keepAwake(true); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wantAwake()) keepAwake(true); });
 // Swipe left or right on the exercise to move between exercises
 let gymTouch = null;
 $("sheetRoot").addEventListener("touchstart", e => { gymTouch = S.sheet === "gym" && e.touches.length === 1 && e.target.closest(".gym-main") ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
@@ -5658,7 +5670,7 @@ function backupData() {
   return {
     app: "forged", version: 1, exportedAt: new Date().toISOString(),
     workouts: S.workouts.filter(w => !w.sample),
-    goals: S.goalsSaved || S.goals.bodyweight.length ? S.goals : null,
+    goals: S.goalsSaved || S.goals.bodyweight.length || S.goals.challenge ? S.goals : null,
     prefs: Object.fromEntries(BACKUP_PREFS.filter(k => prefs[k] != null).map(k => [k, prefs[k]]))
   };
 }
@@ -5697,6 +5709,22 @@ async function readBackupFile(file) {
   setTimeout(() => { const el = $("backupLbl"); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60);
 }
 
+/* Two daily challenges in one: every day from both (this device's wins on the same day), and the times it was on
+   joined up, so overlapping runs don't count a day twice. Targets stay this device's. A backup only knows up to when
+   it was saved (bEnd), so a run still on in the backup ends there instead of turning the days since into misses. */
+function mergeChallenge(a, b, bEnd) {
+  if (!a || !b) return a || b || null;
+  const days = { ...b.days, ...a.days };
+  const bSpans = b.spans.map(x => ({ ...x, to: x.to == null && bEnd ? (bEnd < x.from ? x.from : bEnd) : x.to }));
+  const spans = a.spans.map(x => ({ ...x })).concat(bSpans).sort((x, y) => x.from.localeCompare(y.from)), out = [];
+  for (const sp of spans) {
+    const last = out[out.length - 1];
+    // Overlapping, or starting the day after the last one ended: one run
+    if (last && (last.to == null || sp.from <= ymd(addDays(parse(last.to), 1)))) { if (last.to != null && (sp.to == null || sp.to > last.to)) last.to = sp.to; }
+    else out.push(sp);
+  }
+  return { v: 2, spans: out, targets: a.targets, days };
+}
 async function applyImport(mode) {
   const { data } = S.importPending, incoming = data.workouts, ids = new Set(incoming.map(w => w.id));
   const current = S.workouts.filter(w => !w.sample);
@@ -5718,6 +5746,14 @@ async function applyImport(mode) {
       const byDate = new Map(bg.bodyweight.map(e => [e.date, e]));
       for (const e of S.goals.bodyweight) byDate.set(e.date, e); // this device wins on the same day
       g.bodyweight = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+      if (S.goalsSaved) {
+        const fk = f => `${f.tier}:${f.start}`, known = new Set(S.goals.bossFights.map(fk));
+        g.bossFights = S.goals.bossFights.concat(bg.bossFights.filter(f => f && f.start && !known.has(fk(f)))).sort((a, b) => a.start - b.start).slice(-100);
+        // The backup's last known day: its last logged challenge day, or the day before it was saved
+        const saved = data.exportedAt ? new Date(data.exportedAt) : null, keys = bg.challenge ? Object.keys(bg.challenge.days).sort() : [];
+        const bEnd = [keys[keys.length - 1], saved && !isNaN(saved) ? ymd(addDays(saved, -1)) : null].filter(Boolean).sort().pop() || null;
+        g.challenge = mergeChallenge(S.goals.challenge, bg.challenge, bEnd);
+      }
     }
     if (g) { await Store.saveGoals(g); S.goals = normGoals(g); S.goalsSaved = true; }
 
