@@ -1341,7 +1341,11 @@ const CH_ITEMS = [
   { k: "squat", name: "Squats", ex: "Bodyweight Squat", sec: false, per: 20, adds: [10, 20, 25], step: 10 },
   { k: "plank", name: "Plank", ex: "Plank", sec: true, per: 60, adds: [30], step: 30 },
   { k: "vsit", name: "V-sits", ex: "V-sit", sec: false, per: 20, adds: [10, 20, 25], step: 10 }];
-const CH_TARGETS = { pushup: 100, squat: 100, plank: 180, vsit: 100 };
+const CH_TARGETS = { pushup: 60, squat: 60, plank: 180, vsit: 100 };
+// Targets before December 2026. A challenge still on them (never changed) moves to the new ones once, from today;
+// earlier days keep the targets they had. v marks a challenge that has had this done.
+const CH_TARGETS_V1 = { pushup: 100, squat: 100, plank: 180, vsit: 100 };
+const sameTargets = (a, b) => !!a && CH_ITEMS.every(it => Number(a[it.k]) === b[it.k]);
 const CH_XP = { done: 50, streakStep: 10, streakMax: 50, missed: 15 };
 const isDay = k => typeof k === "string" && /^\d{4}-\d{2}-\d{2}$/.test(k);
 const chNums = (o, pos) => { const r = {}; for (const it of CH_ITEMS) { const v = Math.round(Number(o && o[it.k]) || 0); if (pos ? v > 0 : true) r[it.k] = Math.max(0, v); } return r; };
@@ -1352,7 +1356,13 @@ const normCh = c => {
   if (c.days && typeof c.days === "object") for (const [k, d] of Object.entries(c.days)) if (isDay(k) && d && typeof d === "object") {
     days[k] = chNums(d); if (d.t && typeof d.t === "object") days[k].t = chNums(d.t, true);
   }
-  return { spans, targets: chNums(c.targets, true), days };
+  let targets = chNums(c.targets, true);
+  if (!(Number(c.v) >= 2)) {
+    if (sameTargets(targets, CH_TARGETS_V1)) targets = { ...CH_TARGETS };
+    const t = days[ymd(today())];
+    if (t && sameTargets(t.t, CH_TARGETS_V1)) t.t = { ...CH_TARGETS };
+  }
+  return { v: 2, spans, targets, days };
 };
 /* Goals saved before weekly goals existed were per day; scale those by 7. */
 const normGoals = g => {
@@ -4679,7 +4689,7 @@ function renderSheet() {
    replaced the challenge with the account's older copy, so the reps were lost.) Saving queues the change for the
    account at once, and a sync that's already running lays queued changes over what it downloads. */
 function chSave() { Promise.resolve(Store.saveGoals(S.goals)).catch(() => toast("Couldn't save the daily challenge. Check your connection.")); }
-function chEnsure() { if (!S.goals.challenge) S.goals.challenge = { spans: [], targets: { ...CH_TARGETS }, days: {} }; return S.goals.challenge; }
+function chEnsure() { if (!S.goals.challenge) S.goals.challenge = { v: 2, spans: [], targets: { ...CH_TARGETS }, days: {} }; return S.goals.challenge; }
 function chStart() {
   const c = chEnsure(), k = ymd(today()), last = c.spans[c.spans.length - 1];
   if (last && last.to == null) return;
