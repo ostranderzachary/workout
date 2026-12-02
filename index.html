@@ -3535,12 +3535,19 @@ function bossSheet() {
 
 /* Level-up voice: says "You have leveled up, you are now level 7" when a save takes you to a new level, and "and your new title is
    Gold Cloak" when that level also brings a new title. Spoken a little slower than normal. Phones only let a page speak after
-   a tap, and the save can finish after a moment (cloud sync), so the Save tap itself readies the voice first. */
+   a tap, and a save can finish after a moment (cloud sync), so a Save tap readies the voice first, but only when that save
+   will take you up a level: on iPhone any speech, even the silent warm-up, pauses music playing in another app. */
 const voiceOn = () => prefs.levelVoice !== false && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined";
 let voiceReady = false;
 function primeVoice() {
   if (voiceReady || !voiceOn()) return;
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); voiceReady = true; } catch {}
+}
+// Whether saving these workouts (and removing these ids) takes you up a level: worked out before the save, during the tap
+function willLevelUp(adds, removed = []) {
+  if (voiceReady || !voiceOn()) return false;
+  const drop = new Set(adds.map(x => x.id).concat(removed || []));
+  return levelInfo(xpLedger(S.workouts.filter(x => !drop.has(x.id)).concat(adds)).total).level > levelInfo(xpLedger(S.workouts).total).level;
 }
 // What the voice says for reaching `level`, with the new title if there is one
 const levelUpLine = (level, title) => `You have leveled up, you are now level ${level}${title ? `, and your new title is ${title}` : ""}.`;
@@ -4715,7 +4722,6 @@ function chStop() {
   chSave();
 }
 function chAdd(key, delta) {
-  primeVoice();
   if (!chOn()) chStart();
   const c = S.goals.challenge, k = ymd(today()), before = xpLedger(S.workouts), wasDone = chDone(k), it = CH_ITEMS.find(x => x.k === key);
   const d = c.days[k] = c.days[k] || chNums({});
@@ -5142,7 +5148,10 @@ let audioCtx = null, restBooked = null; // { end, nodes }
 /* Locking the phone or switching apps can leave the page's audio silent for good (iPhone Safari especially), even
    after it says it's running again. So after the page has been hidden, the next tap starts a fresh audio context. */
 let audioStale = false;
+function audioMixes() { try { if (navigator.audioSession && navigator.audioSession.type !== "ambient") navigator.audioSession.type = "ambient"; } catch {} }
+audioMixes();
 function freshAudio() {
+  audioMixes();
   try { if (audioCtx && audioCtx.state !== "closed") audioCtx.close(); } catch {}
   audioCtx = null; restBooked = null;
   try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch { audioCtx = null; return; }
@@ -5922,12 +5931,12 @@ async function storeCardio(list, ws, removed) {
   return list;
 }
 async function saveCardio(d) {
-  primeVoice();
   const items = d.items.filter(it => !cBlank(it) || d.items.length === 1);
   const bad = items.findIndex(it => !((Number(it.minutes) || 0) > 0));
   if (bad >= 0) { S.error = items.length > 1 ? `Enter the minutes for activity ${d.items.indexOf(items[bad]) + 1}.` : "Enter how many minutes the session took."; return renderSheet(); }
   if (!items.length && !(d.removed || []).length) { S.error = "Enter how many minutes the session took."; return renderSheet(); }
   const ws = cardioWs(items, d.date);
+  if (willLevelUp(ws, d.removed)) primeVoice();
   try {
     const before = xpLedger(S.workouts);
     S.workouts = await storeCardio(S.workouts, ws, d.removed);
@@ -5948,7 +5957,6 @@ async function commitGoals(v) {
 }
 const goalErr = ex => (ex && ex.message ? ex.message : "Couldn't save your goals. Try again.");
 async function saveDraft() {
-  primeVoice();
   const d = S.draft;
   let w;
   if (S.sheet === "goals") {
@@ -5999,6 +6007,7 @@ async function saveDraft() {
     if (err) { S.error = err; return renderSheet(); }
     w = exercises.length ? { id: d.id || `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, date: d.date, name: (d.name || "").trim(), unit: d.unit, exercises, createdAt: d.createdAt || Date.now() } : null;
     var cws = cardioWs(cIt, d.date), cRemoved = cRem;
+    if (willLevelUp(cws.concat(w ? [w] : []), cRemoved)) primeVoice();
   }
   try {
     const before = xpLedger(S.workouts);
