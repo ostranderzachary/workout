@@ -139,10 +139,17 @@ declare
   fought integer;
   b integer;
   boss_xp integer;
+  ch_first date;
 begin
   select coalesce(sum(public.forged_workout_xp(w.data)), 0), min(public.forged_date(w.data->>'date'))
     into wxp, first_day
     from public.workouts w where w.user_id = new.user_id;
+  -- A finished daily challenge is a workout day too, so weeks can start from the first challenge day
+  select min(public.forged_date(k)) into ch_first
+    from public.profiles p,
+         jsonb_object_keys(case when jsonb_typeof(p.goals->'challenge'->'days') = 'object' then p.goals->'challenge'->'days' else '{}'::jsonb end) k
+    where p.user_id = new.user_id;
+  first_day := least(first_day, ch_first);
   weeks := case when first_day is null then 0 else greatest(1, (current_date - first_day) / 7 + 1) end;
   select count(distinct f->>'tier') into fought
     from public.profiles p,
