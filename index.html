@@ -1373,9 +1373,9 @@ const normGoals = g => {
     distance: g && g.distance != null ? Math.max(0, Number(g.distance) || 0) : DEFAULT_GOALS.distance,
     stairs: g && g.stairs != null ? Math.max(0, Math.round(Number(g.stairs) || 0)) : DEFAULT_GOALS.stairs,
     days: g && g.days != null ? Math.min(7, Math.max(0, Math.round(Number(g.days) || 0))) : DEFAULT_GOALS.days,
-    history: g && Array.isArray(g.history) ? g.history : [],
-    bodyweight: g && Array.isArray(g.bodyweight) ? g.bodyweight : [], // [{ date, lb }], oldest first
-    bossFights: g && Array.isArray(g.bossFights) ? g.bossFights : [], // [{ tier, start, endedAt? }] (ms timestamps)
+    history: g && Array.isArray(g.history) ? g.history.filter(h => h && typeof h.from === "string" && h.sets && typeof h.sets === "object") : [],
+    bodyweight: g && Array.isArray(g.bodyweight) ? g.bodyweight.filter(e => e && isDay(e.date) && Number(e.lb) > 0) : [], // [{ date, lb }], oldest first
+    bossFights: g && Array.isArray(g.bossFights) ? g.bossFights.filter(f => f && Number(f.tier) >= 1 && Number.isFinite(Number(f.start))) : [], // [{ tier, start, endedAt? }] (ms timestamps)
     challenge: normCh(g && g.challenge) };
 };
 /* The goals that applied on a date, so changing goals later doesn't rewrite past weeks' bonuses. */
@@ -1777,7 +1777,7 @@ const LB_PER_KG = 2.20462;
 const toLb = (wt, unit) => (Number(wt) || 0) * (unit === "kg" ? LB_PER_KG : 1);
 /* Set XP grows with the weight lifted, but gently: a square-root curve up to +50% (15 XP) at 400 lb,
    so lighter lifters earn nearly as much: 45 lb = 12, 135 lb = 13, 225 lb = 14. Bodyweight (0) = 10. */
-const setXP = (wt, unit) => Math.round(XP.perSet * (1 + XP.weightBonus * Math.sqrt(Math.min(toLb(wt, unit), XP.fullAt) / XP.fullAt)));
+const setXP = (wt, unit) => Math.round(XP.perSet * (1 + XP.weightBonus * Math.sqrt(Math.min(Math.max(0, toLb(wt, unit) || 0), XP.fullAt) / XP.fullAt)));
 const setsIn = w => (w.exercises || []).reduce((a, x) => a + (x.sets || []).length, 0);
 const xpFor = w => isCardio(w)
   ? XP.session + Math.round(Math.min(XP.maxMin, Number(w.minutes) || 0) * XP.perMin)
@@ -2484,6 +2484,24 @@ const pill = st => `<span class="pill ${st.k}${st.risk ? " risk" : ""}">${esc(st
 /* Today is always this week. Maps, Stats and History each keep their own range (period remembered across visits). */
 const RANGE_TABS = ["maps", "stats", "history"];
 S.ranges = Object.fromEntries(RANGE_TABS.map(t => [t, { period: (prefs.periods && prefs.periods[t]) || prefs.period || "week", anchor: today() }]));
+/* Left open past midnight: when you come back to the app (or within a minute while it's on screen), anything showing
+   "now" moves on with the date: each tab's range that was on the current day/week/month/year, the calendar's month and
+   selected day, and Today (the week, the daily challenge). Ranges you'd moved back to an earlier date stay put. */
+S.lastDay = ymd(today());
+function dayRolled() {
+  const k = ymd(today()); if (k === S.lastDay) return;
+  const old = parse(S.lastDay), t = today(); S.lastDay = k;
+  for (const tab of RANGE_TABS) {
+    const cr = S.ranges[tab]; if (cr.period === "all") continue;
+    const r = rangeFor(cr.period, cr.anchor, data());
+    if (r.start <= old && r.end >= old) cr.anchor = t;
+  }
+  const oldM = new Date(old.getFullYear(), old.getMonth(), 1);
+  if (S.calMonth && +S.calMonth === +oldM) { S.calMonth = new Date(t.getFullYear(), t.getMonth(), 1); if (S.calSel === ymd(old) || +S.calMonth !== +oldM) S.calSel = k; }
+  if (S.loaded) { render(); if (S.sheet === "challenge") renderSheet(); }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) dayRolled(); });
+setInterval(dayRolled, 60000);
 function useRange() {
   const cr = S.ranges[document.body.dataset.tab];
   if (cr) { S.period = cr.period; S.anchor = cr.anchor; } else { S.period = "week"; S.anchor = today(); }
@@ -5118,6 +5136,7 @@ function gymAction(a) {
     const j = gymNext(x); if (j < 0) return;
     if (!x.name.trim()) { toast("Choose the exercise first."); return openExPick(i); }
     const st = x.sets[j];
+    if (Number(st.weight) < 0) { toast("Weight can't be negative."); const wi = $(`w-${i}-${j}`); if (wi) wi.focus(); return; }
     if (!(Number(st.reps) > 0)) { toast("Enter the reps for this set first."); const r = $(`r-${i}-${j}`); if (r) r.focus(); return; }
     st.done = true; d.gymTicked = true;
     // The next set starts from what you just did: same weight, and the same reps unless some were planned
@@ -5700,17 +5719,35 @@ async function exportBackup() {
   toast(`Backup saved as ${filename}.`);
 }
 
+/* A workout from a backup, cleaned up: numbers that are numbers, known muscles and activities, no empty sets.
+   Returns null for one that can't be read (no id or date, no sets, cardio with no minutes). */
+function cleanWorkout(w) {
+  if (!w || typeof w !== "object" || typeof w.id !== "string" || !isDay(w.date) || w.sample) return null;
+  const num = v => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0; };
+  const base = { id: w.id, date: w.date, createdAt: Number.isFinite(Number(w.createdAt)) ? Number(w.createdAt) : +parse(w.date), name: typeof w.name === "string" ? w.name : "" };
+  if (w.kind === "cardio") {
+    const minutes = num(w.minutes);
+    return minutes > 0 ? { ...base, kind: "cardio", activity: CARDIO[w.activity] ? w.activity : "run", minutes, distance: num(w.distance), distUnit: w.distUnit === "km" ? "km" : "mi", stories: Math.round(num(w.stories)) } : null;
+  }
+  const mus = a => Array.isArray(a) ? a.filter(m => MUSCLES[m]) : [];
+  const exercises = (Array.isArray(w.exercises) ? w.exercises : []).filter(x => x && typeof x === "object").map(x => ({
+    name: typeof x.name === "string" && x.name.trim() ? x.name.trim() : "Exercise", p: mus(x.p), s: mus(x.s),
+    sets: (Array.isArray(x.sets) ? x.sets : []).filter(st => st && Number(st.reps) > 0).map(st => ({ reps: num(st.reps), weight: num(st.weight) }))
+  })).filter(x => x.sets.length);
+  return exercises.length ? { ...base, unit: w.unit === "kg" ? "kg" : "lb", exercises } : null;
+}
 /* Reads a chosen file, checks it is a Forged backup and shows what's in it before anything changes. */
 async function readBackupFile(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { S.error = "That file isn't a Forged backup. Choose the .json file you exported."; return renderSheet(); }
   if (!data || data.app !== "forged" || !Array.isArray(data.workouts)) { S.error = "That file isn't a Forged backup. Choose the .json file you exported."; return renderSheet(); }
-  const ws = data.workouts.filter(w => w && typeof w.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(w.date || "") && !w.sample);
+  const ws = data.workouts.map(cleanWorkout).filter(Boolean), skipped = data.workouts.filter(w => !(w && w.sample)).length - ws.length;
   const dates = ws.map(w => w.date).sort();
-  const lifts = ws.filter(w => !isCardio(w)).length, bw = data.goals && Array.isArray(data.goals.bodyweight) ? data.goals.bodyweight.length : 0;
+  const lifts = ws.filter(w => !isCardio(w)).length, bw = data.goals ? normGoals(data.goals).bodyweight.length : 0;
   const parts = [`${ws.length} workout${ws.length === 1 ? "" : "s"} (${lifts} lifting, ${ws.length - lifts} cardio)`];
   if (dates.length) parts.push(`from ${shortDate(dates[0])} ${dates[0].slice(0, 4)} to ${shortDate(dates[dates.length - 1])} ${dates[dates.length - 1].slice(0, 4)}`);
   parts.push(data.goals ? `goals${bw ? ` and ${bw} weigh-in${bw === 1 ? "" : "s"}` : ""}` : "no goals");
+  if (skipped > 0) parts.push(`and ${skipped} workout${skipped === 1 ? "" : "s"} that couldn't be read and will be left out`);
   const when = data.exportedAt ? new Date(data.exportedAt) : null;
   S.error = "";
   S.importPending = { data: { ...data, workouts: ws }, name: `Backup${when && !isNaN(when) ? ` from ${MON[when.getMonth()]} ${when.getDate()}, ${when.getFullYear()}` : ""}`, summary: `Contains ${parts.join(", ")}.` };
@@ -5932,6 +5969,7 @@ async function storeCardio(list, ws, removed) {
 }
 async function saveCardio(d) {
   const items = d.items.filter(it => !cBlank(it) || d.items.length === 1);
+  if (items.some(it => Number(it.distance) < 0 || Number(it.stories) < 0)) { S.error = "Distance and stories can't be negative."; return renderSheet(); }
   const bad = items.findIndex(it => !((Number(it.minutes) || 0) > 0));
   if (bad >= 0) { S.error = items.length > 1 ? `Enter the minutes for activity ${d.items.indexOf(items[bad]) + 1}.` : "Enter how many minutes the session took."; return renderSheet(); }
   if (!items.length && !(d.removed || []).length) { S.error = "Enter how many minutes the session took."; return renderSheet(); }
@@ -5991,14 +6029,18 @@ async function saveDraft() {
   {
     // A suggested exercise left with no reps was skipped, so it is dropped rather than blocking the save
     const gym = !!d.gym;
-    const exercises = d.exercises.filter(x => !(x.sug && !x.sets.some(st => String(st.reps).trim() !== ""))).map(x => ({
+    const neg = d.exercises.find(x => x.name.trim() && x.sets.some(st => Number(st.reps) < 0 || Number(st.weight) < 0));
+    if (neg) { S.error = `Reps and weight can't be negative (“${neg.name.trim()}”).`; return renderSheet(); }
+    const counts = st => String(st.reps).trim() !== "" && Number(st.reps) > 0; // empty or 0 reps: not a set
+    const exercises = d.exercises.filter(x => !(x.sug && !x.sets.some(counts))).map(x => ({
       name: x.name.trim(), p: x.p, s: x.s,
-      sets: x.sets.filter(st => !(gym && st.done === false) && String(st.reps).trim() !== "").map(st => ({ reps: Number(st.reps) || 0, weight: Number(st.weight) || 0 }))
+      sets: x.sets.filter(st => !(gym && st.done === false) && counts(st)).map(st => ({ reps: Number(st.reps) || 0, weight: Number(st.weight) || 0 }))
     })).filter(x => x.name && (!gym || x.sets.length)); // in gym mode, only sets ticked as done are saved
     // The day's cardio in the same form: blank new ones are dropped; in gym mode, only ones ticked as done are saved
     const cIt = (d.cItems || []).filter(it => !cBlank(it) && !(gym && it.done === false)), cRem = d.cRemoved || [];
     const cOnly = !exercises.length && !d.id && (cIt.length > 0 || cRem.length > 0);
-    const cBad = cIt.find(it => !((Number(it.minutes) || 0) > 0));
+    const cBad = cIt.find(it => !((Number(it.minutes) || 0) > 0)), cNeg = cIt.some(it => Number(it.distance) < 0 || Number(it.stories) < 0);
+    if (cNeg) { S.error = "Distance and stories can't be negative."; return renderSheet(); }
     let err = "";
     if (!exercises.length && !cOnly) err = gym ? ((d.cItems || []).length ? "Tick at least one set or cardio activity as done, then finish." : "Tick at least one set as done, then finish.") : "Add at least one exercise.";
     else if (exercises.some(x => !x.p.length && !x.s.length)) err = `Choose the muscles that “${exercises.find(x => !x.p.length && !x.s.length).name}” works.`;

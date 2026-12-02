@@ -58,7 +58,7 @@ The app is split into five sections: Today, Maps, Stats, History and You. On pho
 - **History:** your workout list. A day with more than one entry (say lifts and a run) shows them in one card under a single date. Each entry still opens, and swipes to delete, on its own.
 - **You:** your profile and every setting in one place (see below).
 
-The **+** button in the middle logs a workout: **Gym mode**, **Add or edit a past workout** (the list form, with lifts and cardio), **Cardio** or **Daily challenge**. On phones, forms open full screen and fit the space above the keyboard. The Save button stays pinned at the bottom, and the field you're typing in scrolls into view. Number fields have **− / +** buttons, so you rarely need the keyboard. Each tap changes reps by 1, weight by 5 lb (2.5 kg), cardio minutes by 5 and distance by 0.5. Weight snaps to whole steps: from 37.5 lb, + goes to 40 and − to 35. Tapping + on an empty set starts from the set above, or from what you did last time for that exercise. New sets copy the set above.
+The **+** button in the middle logs a workout: **Gym mode**, **Add or edit a past workout** (the list form, with lifts and cardio), **Cardio** or **Daily challenge**. On phones, forms open full screen and fit the space above the keyboard. The Save button stays pinned at the bottom, and the field you're typing in scrolls into view. Number fields have **− / +** buttons, so you rarely need the keyboard. Each tap changes reps by 1, weight by 5 lb (2.5 kg), cardio minutes by 5 and distance by 0.5. Weight snaps to whole steps: from 37.5 lb, + goes to 40 and − to 35. Tapping + on an empty set starts from the set above, or from what you did last time for that exercise. New sets copy the set above. Reps, weight, distance and stories can't be negative; Save points out which exercise or field to fix. A set with no reps (or 0) isn't saved and doesn't count as a set.
 
 Wider screens put all five in a left sidebar, with a **Log workout** button at the top. Each tab lays its panels out in two columns, and the Maps tab uses the full width.
 
@@ -91,6 +91,8 @@ A strip just below the leaderboard card shows where your week stands:
   - **Boss fight:** a running fight with what's left and the time left, for example "Road Wraith · 3.2 of 6.2 mi · 21h 40m left". Tap to open it.
   - **Streak:** when your streak breaks unless you train every day left this week and you haven't trained today, for example "Train today and every day through Sunday to keep your 2-week streak". Tap to log a workout.
 - **Next:** the suggestion in one line, for example "Pull · about 10 sets · +140 XP". Tap to jump to the full suggestion (it opens if folded). Hidden when you've hidden the suggestion for today.
+
+**Left open past midnight:** when you come back to the app (or within a minute if it's on screen), it moves on to the new day: the week dots, the daily challenge, the calendar's month and each tab that was on the current week, month or year. A tab you'd moved back to an earlier week stays where you left it.
 
 **Fold cards to one line:** the boss card, Your progress and the suggestion each have a small ⌃ button that folds them to a single line, such as "Your progress · 4 of 15 muscle goals · 60% of cardio · Nov 16–22". Tap the line to open the card again. Forged remembers which cards you folded (across devices when you're signed in), and the order stays the same.
 
@@ -382,3 +384,5 @@ On another phone or browser, choose **Import backup** and pick that file. Forged
 - **Replace everything:** makes this device match the backup exactly, including goals and settings.
 
 Nothing changes until you pick one.
+
+A damaged or hand-edited backup still imports. Each workout is tidied on the way in: values that aren't numbers become 0, negative numbers become 0, unknown muscles are dropped, an unknown cardio activity becomes a run, sets with no reps are skipped and an exercise with no name is called "Exercise". A workout that can't be read (no date, no sets, cardio with no minutes) is left out, and the summary says how many: "…and 2 workouts that couldn't be read and will be left out". Damaged weigh-ins, goal history and boss fights are skipped the same way.
