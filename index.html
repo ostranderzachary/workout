@@ -2685,13 +2685,27 @@ function render() {
   renderCalendar();
 
   // History
-  // A day with more than one entry (say lifts and a run) shows them together under one date; each still opens on its own
+  // A day with more than one entry (say lifts and a run, or a workout and the daily challenge) shows them together under
+  // one date; each still opens on its own. Daily challenge days with any reps logged are listed too.
   const chipFor = ds => { const d = parse(ds); return `<span class="date-chip"><b>${d.getDate()}</b><span>${MON[d.getMonth()]} · ${DOW[d.getDay()]}</span></span>`; };
-  const byDay = new Map(); for (const w of c.ws.slice(0, 60)) { if (!byDay.has(w.date)) byDay.set(w.date, []); byDay.get(w.date).push(w); }
-  $("history").innerHTML = c.ws.length ? [...byDay].map(([ds, ws]) => ws.length === 1 ? histRow(ws[0], chipFor(ds))
-    : `<li class="hday"><div class="hday-card">${chipFor(ds)}<ul class="hday-list">${ws.map(w => histRow(w, "")).join("")}</ul></div></li>`).join("")
-    + (c.ws.length > 60 ? `<li class="empty">Showing the 60 most recent of ${c.ws.length}.</li>` : "")
+  const s0 = ymd(r.start), e0 = ymd(r.end), chKs = chRepDays().filter(k => k >= s0 && k <= e0);
+  const items = c.ws.map(w => ({ date: w.date, w })).concat(chKs.map(k => ({ date: k, ch: k })))
+    .sort((a, b) => b.date.localeCompare(a.date) || (a.ch ? 1 : 0) - (b.ch ? 1 : 0));
+  const chXP = chKs.length ? xpLedger(S.workouts).entries.filter(e => e.ch && e.xp > 0) : [];
+  const rowOf = (it, chip) => (it.ch ? chRow(it.ch, chip, chXP.filter(e => e.date === it.ch).reduce((a, e) => a + e.xp, 0)) : histRow(it.w, chip));
+  const byDay = new Map(); for (const it of items.slice(0, 60)) { if (!byDay.has(it.date)) byDay.set(it.date, []); byDay.get(it.date).push(it); }
+  $("history").innerHTML = items.length ? [...byDay].map(([ds, its]) => its.length === 1 ? rowOf(its[0], chipFor(ds))
+    : `<li class="hday"><div class="hday-card">${chipFor(ds)}<ul class="hday-list">${its.map(it => rowOf(it, "")).join("")}</ul></div></li>`).join("")
+    + (items.length > 60 ? `<li class="empty">Showing the 60 most recent of ${items.length}.</li>` : "")
     : `<li class="empty">No workouts in this range.</li>`;
+}
+// A daily challenge day in History's list: what was done, and the XP it earned (its sets, plus the bonus and streak once all four are done)
+function chRow(k, chip, xp) {
+  const d = chDay(k) || {}, done = chDone(k), sets = chSetsOf(d).reduce((a, x) => a + x.sets, 0);
+  const bits = CH_ITEMS.filter(it => (Number(d[it.k]) || 0) > 0).map(it => `${it.name} ${chShow(it, Number(d[it.k]))}`);
+  const title = `Daily challenge${done ? " · done" : ""}`, tag = k === ymd(today()) && !done ? "so far" : "";
+  return `<li><button type="button" data-chday="${k}" aria-label="${esc(`${title}, ${plural(sets, "set")}, +${xp} XP. ${k === ymd(today()) ? "Open the daily challenge" : "See this day"}`)}">${chip}<span style="min-width:0"><div class="t"><span class="wk-ic">${ic("challenge", "Daily challenge")}</span><span class="tt">${esc(title)} <span class="num" style="color:var(--muted);font-weight:500">· ${esc(plural(sets, "set"))}</span></span></div>` +
+    `<div class="s num"><span class="xp-tag">+${xp} XP</span> ${tag ? `${tag} · ` : ""}${esc(bits.join(" · "))}</div></span></button></li>`;
 }
 function histRow(w, chip) {
   {
@@ -6314,6 +6328,12 @@ $("bars").addEventListener("click", e => {
   if (S.selLift && tabMode.matches) showLiftMap();
 });
 $("history").addEventListener("click", e => {
+  // A challenge day: today's opens the challenge; an earlier one shows its details on the calendar
+  const ch = e.target.closest("[data-chday]");
+  if (ch) {
+    if (ch.dataset.chday === ymd(today())) return openSheet("challenge", null);
+    pickDay(ch.dataset.chday); const cal = $("calendar"); if (cal) cal.scrollIntoView({ behavior: "smooth", block: "start" }); return;
+  }
   const b = e.target.closest("[data-w]"); if (!b) return;
   openWorkout(data().find(x => x.id === b.dataset.w));
 });
