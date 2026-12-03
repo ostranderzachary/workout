@@ -4358,8 +4358,39 @@ function sessionXP(sg, ps) {
   const fin = sg.pick.mus.filter(x => (ps.after[x.m] ?? 1) <= 1e-9);
   return planXP(ps) + BONUS.muscle * fin.length + (fin.length && sg.behind.every(x => fin.includes(x)) ? BONUS.allMuscles : 0);
 }
-function sugGameHTML(sg, ps) {
-  const items = sugGame(sg, ps);
+/* A cardio session you could do. Only activities you've logged before: the one you did most recently (or the one picked
+   on the card), at your usual length: the median of its last three sessions. If what's left
+   of this week's cardio or distance goal is a little beyond that (up to a third more), it stretches to finish it, since
+   a met goal is worth XP. Distance (or stories) comes from your usual pace for that activity. */
+const median = a => { const x = [...a].sort((p, q) => p - q), n = x.length; return n ? (n % 2 ? x[(n - 1) / 2] : (x[n / 2 - 1] + x[n / 2]) / 2) : 0; };
+function planCardio(sg) {
+  const hist = S.workouts.filter(w => !w.sample && isCardio(w) && Number(w.minutes) > 0 && CARDIO[w.activity || "run"])
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+  if (!hist.length) return null;
+  const acts = [...new Set(hist.map(w => w.activity || "run"))], act = acts.includes(S.sugAct) ? S.sugAct : acts[0];
+  const ss = hist.filter(w => (w.activity || "run") === act).slice(0, 3), name = CARDIO[act][0], stairs = act === "stairs";
+  const usual = Math.max(1, Math.round(median(ss.map(w => Number(w.minutes)))));
+  // Per minute: distance (in your unit) or stories, from the sessions that logged it
+  const perMin = median(ss.map(w => (stairs ? Number(w.stories) || 0 : toUnit(Number(w.distance) || 0, w.distUnit || "mi")) / Number(w.minutes)).filter(v => v > 0));
+  const reach = usual * 4 / 3, distLeft = toUnit(sg.distLeft || 0, "mi"); // what's left of the distance goal, in your unit
+  let minutes = usual, why = "";
+  if (sg.cardioLeft > usual && sg.cardioLeft <= reach) { minutes = Math.ceil(sg.cardioLeft); why = "cardio"; }
+  if (!stairs && perMin > 0 && distLeft > 0.05 && distLeft / perMin > minutes && distLeft / perMin <= reach) { minutes = Math.ceil(distLeft / perMin); why = why ? "both" : "distance"; }
+  let dist = !stairs && perMin > 0 ? Math.round(perMin * minutes * 10) / 10 : 0;
+  if (dist && (why === "distance" || why === "both")) dist = Math.max(dist, Math.ceil(distLeft * 10) / 10);
+  const stories = stairs && perMin > 0 ? Math.round(perMin * minutes) : 0;
+  const meetsCardio = sg.cardioLeft > 0 && minutes >= sg.cardioLeft - 1e-9, meetsDist = !!dist && distLeft > 0.05 && dist >= distLeft - 1e-9;
+  const sessionXP = xpFor({ kind: "cardio", activity: act, minutes });
+  const last = ss.map(w => `${fmt(Number(w.minutes))} min${stairs ? (w.stories ? ` (${w.stories} stories)` : "") : Number(w.distance) > 0 ? ` (${fmt(toUnit(Number(w.distance), w.distUnit || "mi"))} ${distUnit()})` : ""}`);
+  const rate = rateText(act, minutes, dist);
+  const note = (why === "cardio" ? "A little longer than usual, to finish this week's cardio goal. " : why === "distance" ? "A little longer than usual, to finish this week's distance goal. " : why === "both" ? "A little longer than usual, to finish this week's cardio and distance goals. " : "About your usual. ")
+    + `Your last ${ss.length === 1 ? name.toLowerCase() : plural(ss.length, name.toLowerCase())}: ${last.join(", ")}${rate ? `; at your usual ${RATE[act] === "speed" ? "speed" : "pace"}, ${rate}` : ""}.`;
+  return { act, acts, name, minutes, dist, stories, sessionXP, meetsCardio, meetsDist, note, distLeft, stairs,
+    xp: sessionXP + (meetsCardio ? BONUS.cardio : 0) + (meetsDist ? BONUS.distance : 0),
+    text: [`${fmt(minutes)} min`, dist ? `about ${fmt(dist)} ${distUnit()}` : "", stories ? `about ${plural(stories, "story").replace("storys", "stories")}` : ""].filter(Boolean).join(" · ") };
+}
+function sugGameHTML(sg, ps, first = []) {
+  const items = first.concat(sugGame(sg, ps));
   return items.length ? `<div class="lbl" style="margin-top:12px">XP within reach</div><ul class="sug-game">${items.map(it =>
     `<li><span>${it.html}</span>${it.act ? `<button class="btn small" type="button" data-sug="${it.act[0]}">${esc(it.act[1])}</button>` : ""}</li>`).join("")}</ul>` : "";
 }
@@ -4369,22 +4400,48 @@ function renderSuggest() {
   const sg = suggestion();
   if (!sg) { el.innerHTML = ""; return; }
   const togo = [sg.cardioLeft > 0 ? hm(sg.cardioLeft) : "", sg.distLeft > 0.05 ? `${fmt(Math.round(toUnit(sg.distLeft, "mi") * 10) / 10)} ${distUnit()}` : ""].filter(Boolean);
-  const cardioLine = togo.length ? `<p class="sug-cardio">${sg.met || sg.tired ? "Cardio could fit today" : "Or some cardio"}: ${esc(togo.join(" and "))} to go toward this week's ${togo.length > 1 ? "goals" : "goal"}, <b class="sug-xp">+${BONUS.cardio} XP</b> ${togo.length > 1 ? "for each one met" : "when it's met"}. <button class="linkbtn" type="button" data-sug="cardio">Log cardio</button></p>` : "";
+  const cardioLine = togo.length ? `<p class="sug-cardio">${sg.met || sg.tired ? "Cardio could fit today" : "Or some cardio"}: ${esc(togo.join(" and "))} to go toward this week's ${togo.length > 1 ? "goals" : "goal"}, <b class="sug-xp">+${BONUS.cardio} XP</b> ${togo.length > 1 ? "for each one met" : "when it's met"}. <button class="linkbtn" type="button" data-sug="cardio">${planCardio(sg) ? "Suggest a session" : "Log cardio"}</button></p>` : "";
   const head = `<div class="sug-head"><span class="sug-tag">Suggestion for today</span><span class="head-r"><button class="linkbtn sug-hide" type="button" data-sug="hide">Hide for today</button>${foldBtn("sugCard")}</span></div>`;
+  const pc = planCardio(sg), cv = S.sugGroup === "cardio" && pc;
   if (isFolded("sugCard")) {
-    const line = sg.met ? "Every muscle goal is met this week" : sg.tired ? "A rest day could be a good call" : (() => { const ps0 = planSession(sg.pick, sg.ex); return `${sg.pick.name}: about ${plural(ps0.total, "set")}`; })();
+    const line = cv ? `Cardio: ${pc.name} · ${pc.text}` : sg.met ? "Every muscle goal is met this week" : sg.tired ? "A rest day could be a good call" : (() => { const ps0 = planSession(sg.pick, sg.ex); return `${sg.pick.name}: about ${plural(ps0.total, "set")}`; })();
     el.innerHTML = `<section class="panel sug-card folded">${foldRow("sugCard", line)}</section>`;
+    return;
+  }
+  // Cardio as the focus: an activity you've done before, how long, and the XP
+  if (cv) {
+    const xpl = n => `<b class="sug-xp">+${n.toLocaleString()} XP</b>`, open = !!S.sugOpen;
+    // What the session does for this week's cardio goals: meets them, or what it leaves to go
+    const goals = [pc.meetsCardio ? `This session would meet your cardio goal for ${xpl(BONUS.cardio)}.` : sg.cardioLeft > 0 ? `It leaves ${hm(sg.cardioLeft - pc.minutes)} to go toward your cardio goal (${xpl(BONUS.cardio)} when it's met).` : "",
+      pc.meetsDist ? `It would meet your distance goal for ${xpl(BONUS.distance)}.` : !pc.stairs && pc.distLeft > 0.05 ? `It leaves ${fmt(Math.round((pc.distLeft - pc.dist) * 10) / 10)} ${distUnit()} to go toward your distance goal (${xpl(BONUS.distance)} when it's met).` : ""].filter(Boolean).map(html => ({ html }));
+    const first = [{ html: `The session itself: ${esc([pc.name, ...pc.text.split(" · ")].join(", "))}, for ${xpl(pc.sessionXP)}.` }, ...goals];
+    const alt = sg.met || sg.tired ? [`<button class="chip" type="button" data-sug-group="lift">Rest day</button>`]
+      : [sg.pick, ...sg.others].map(o => `<button class="chip" type="button" data-sug-group="${o.k}">${esc(o.name)}</button>`);
+    const acts = pc.acts.filter(a => a !== pc.act).map(a => `<button class="chip" type="button" data-sug-act="${a}">${esc(CARDIO[a][0])}</button>`);
+    el.innerHTML = `<section class="panel sug-card" aria-label="Suggestion for today">${head}
+      <h3 class="sug-title">Cardio <small>${esc(pc.name)}${pc.acts.length > 1 && pc.act === pc.acts[0] ? ", the one you did most recently" : ""}</small></h3>
+      <p class="sug-sum num">${esc(pc.text)} · <b class="sug-xp">+${pc.xp.toLocaleString()} XP</b></p>
+      <div class="sug-actions"><button class="btn primary" type="button" data-sug="start-cardio">Start this session</button>
+        <button class="btn ghost sug-more" type="button" data-sug="details" aria-expanded="${open}" aria-controls="sugDetails">${open ? "Hide the plan" : "See the plan"}</button></div>
+      ${open ? `<div class="sug-details" id="sugDetails">
+      <p class="note" style="margin:2px 0 8px">${togo.length ? `${esc(togo.join(" and "))} to go toward this week's cardio ${togo.length > 1 ? "goals" : "goal"}. ` : ""}Only activities you've logged before. Just an idea: train whatever feels right.</p>
+      <div class="lbl">A session you could do</div>
+      <ul class="sug-ex"><li><div class="sug-ex-top"><span class="sug-ex-name">${esc(pc.name)}</span><b class="num">${esc(pc.text)}</b></div><small>${esc(pc.note)}</small></li></ul>
+      ${acts.length ? `<p class="sug-alt" style="margin-top:6px">Or another you've done: ${acts.join("")}</p>` : ""}
+      ${sugGameHTML(sg, null, first)}</div>` : ""}
+      <p class="sug-alt">Other ideas: ${alt.join("")}</p></section>`;
     return;
   }
   if (sg.met || sg.tired) {
     el.innerHTML = `<section class="panel sug-card" aria-label="Suggestion for today">${head}
-      <p class="sug-msg">${sg.met ? "Every muscle goal is met this week. A rest day would be well earned, or anything extra you feel like." : "Everything still behind this week was trained in the last two days, so a rest day could be a good call."}</p>${sugGameHTML(sg, null)}${cardioLine}</section>`;
+      <p class="sug-msg">${sg.met ? "Every muscle goal is met this week. A rest day would be well earned, or anything extra you feel like." : "Everything still behind this week was trained in the last two days, so a rest day could be a good call."}</p>${sugGameHTML(sg, null)}${cardioLine}
+      ${pc && !togo.length ? `<p class="sug-alt">Other ideas: <button class="chip" type="button" data-sug="cardio">Cardio</button></p>` : ""}</section>`;
     return;
   }
   const { pick, others, ex, restNote } = sg, ps = planSession(pick, ex), xpN = sessionXP(sg, ps);
   // Up front: what it is and Start. The reasons, the exercises and the XP details open with See the plan.
   const open = !!S.sugOpen || !ps.items.length;
-  const alt = [...others.map(o => `<button class="chip" type="button" data-sug-group="${o.k}">${esc(o.name)}</button>`), togo.length ? `<button class="chip" type="button" data-sug="cardio">Cardio</button>` : ""].filter(Boolean);
+  const alt = [...others.map(o => `<button class="chip" type="button" data-sug-group="${o.k}">${esc(o.name)}</button>`), togo.length || pc ? `<button class="chip" type="button" data-sug="cardio">Cardio</button>` : ""].filter(Boolean);
   el.innerHTML = `<section class="panel sug-card" aria-label="Suggestion for today">${head}
     <h3 class="sug-title">${esc(pick.name)} <small>${esc(pick.desc)}</small></h3>
     ${ps.items.length ? `<p class="sug-sum num">${plural(ps.items.length, "exercise")} · about ${plural(ps.total, "set")}${xpN ? ` · <b class="sug-xp">+${xpN.toLocaleString()} XP</b>` : ""}</p>
@@ -4469,13 +4526,25 @@ function startSuggestion(quiet) {
   if (!quiet) toast(`Added ${plural(carry.length, "suggested exercise")}, about ${plural(ps.total, "set")}. Change anything before you save; one left without reps is skipped.`);
 }
 $("sugCard").addEventListener("click", e => {
-  const b = e.target.closest("[data-sug], [data-sug-group]"); if (!b) return;
-  if (b.dataset.sugGroup) { S.sugGroup = b.dataset.sugGroup; renderSuggest(); return renderGlance(); }
+  const b = e.target.closest("[data-sug], [data-sug-group], [data-sug-act]"); if (!b) return;
+  if (b.dataset.sugAct) { S.sugAct = b.dataset.sugAct; return renderSuggest(); }
+  if (b.dataset.sugGroup) { S.sugGroup = b.dataset.sugGroup === "lift" ? null : b.dataset.sugGroup; renderSuggest(); return renderGlance(); }
   const k = b.dataset.sug;
   if (k === "hide") { prefs.sugHidden = ymd(today()); savePrefs(); toast("Hidden until tomorrow."); renderSuggest(); return renderGlance(); }
   if (k === "details") { S.sugOpen = !S.sugOpen; renderSuggest(); const nb = document.querySelector("#sugCard [data-sug=details]"); if (nb) nb.focus({ preventScroll: true }); return; }
   if (k === "start" || k === "gym") { startSuggestion(true); if (S.sheet === "lift") enterGym(); return; }
-  if (k === "cardio") return openCardio(ymd(today()));
+  if (k === "cardio") {
+    const sg = suggestion();
+    if (!sg || !planCardio(sg)) return openCardio(ymd(today()));
+    S.sugGroup = "cardio"; renderSuggest();
+    const card = $("sugCard"); if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (k === "start-cardio") {
+    const sg = suggestion(), pc = sg && planCardio(sg); if (!pc) return;
+    openCardio(ymd(today()), [{ ...cItem(), activity: pc.act, minutes: pc.minutes, distance: pc.dist || "", stories: pc.stories || "" }]);
+    return toast(`Suggested: ${pc.name}, ${pc.text}. Change anything before you save.`);
+  }
   if (k === "boss-run" || k === "boss-stairs") return openCardio(ymd(today()), [{ ...cItem(), activity: k === "boss-run" ? "run" : "stairs" }]);
   if (k === "lift") return openLift(ymd(today()));
 });
