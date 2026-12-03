@@ -51,7 +51,7 @@ The app is split into five sections: Today, Maps, Stats, History and You. On pho
 - **Level:** your level (and title on wider screens). Tap it for the Level screen: XP, **How to earn XP** (a list grouped into every workout, weekly bonuses, boss fights and missed days, one rule a line with the XP on the right), titles and title theme.
 - **Profile** (phones only; You is in the sidebar on wider screens): opens the You tab. It shows your initial once you're signed in. The sync status is a quiet line under your email on the You tab's Account row (red only when Forged can't reach your account), and in full on the Account screen.
 
-- **Today:** the leaderboard card, the at-a-glance strip, your level, the get-started checklist, your progress summary and the suggestion for today.
+- **Today:** the leaderboard card, the at-a-glance strip with your level, the daily challenge, the suggestion for today, the boss, the get-started checklist and your progress summary (folded until you open it).
 - **Ranges:** Today is always about this week, so it has no range bar. Maps, Stats and History each have the Day / Week / Month / Year / All bar and ‹ › arrows at the top, and each remembers its own setting; for example, History can stay on Month while Maps stays on Week. Looking at an earlier range shows a **Back to this week** chip (or day, month or year) under the dates; tap it to return to now. In History, changing the range also moves the calendar to that month. Tapping a muscle under "Most behind" on Today opens the map for this week. Saving a workout while on Maps, Stats or History moves that tab to the workout's date; Today stays on this week.
 - **Maps:** the lifting heat map.
 - **Stats:** cardio gauges, lifting goal bars and the cardio breakdown.
@@ -86,15 +86,16 @@ A strip just below the leaderboard card shows where your week stands:
 - **Level ring:** your level, with the ring filling as you earn XP toward the next one. Tap it for the Level screen.
 - **Title and XP:** your title and "70 / 300 XP to level 4 · Gold Cloak at 10". Tap for the Level screen. (Today no longer has a separate level card: your level shows in the header chip and this ring.)
 - **This week:** seven dots, Monday to Sunday, filled for days you trained. Today is outlined and the days ahead are dashed. Below them: "2 of 4 days this week" (or the days trained, with no days goal) and your streak.
-- **What's at stake:** for example "Train 2 more days by Sunday (3 days left, including today) for +50 XP and your streak. Falling short costs 80 XP", or "Days goal met: +50 XP", followed by last week's result. When the red streak warning below is showing, this line keeps only the cost.
+- **What's at stake:** for example "Train 2 more days by Sunday (3 days left, including today) for +50 XP and your streak. Falling short costs 80 XP", or "Days goal met: +50 XP", followed by last week's result: everything the week earned (workouts, challenge sets, bonuses) less any penalties, and what the penalties were for, for example "Last week you earned +1,149 XP, including −45 XP for 3 missed daily challenges." When the red streak warning below is showing, this line keeps only the cost.
 - **Urgent lines,** shown only when they apply:
   - **Boss fight:** a running fight with what's left and the time left, for example "Road Wraith · 3.2 of 6.2 mi · 21h 40m left". Tap to open it.
   - **Streak:** when your streak breaks unless you train every day left this week and you haven't trained today, for example "Train today and every day through Sunday to keep your 2-week streak". Tap to log a workout.
-- **Next:** the suggestion in one line, for example "Pull · about 10 sets · +140 XP". Tap to jump to the full suggestion (it opens if folded). Hidden when you've hidden the suggestion for today.
 
 **Left open past midnight:** when you come back to the app (or within a minute if it's on screen), it moves on to the new day: the week dots, the daily challenge, the calendar's month and each tab that was on the current week, month or year. A tab you'd moved back to an earlier week stays where you left it.
 
-**Fold cards to one line:** the boss card, Your progress and the suggestion each have a small ⌃ button that folds them to a single line, such as "Your progress · 4 of 15 muscle goals · 60% of cardio · Nov 16–22". Tap the line to open the card again. Forged remembers which cards you folded (across devices when you're signed in), and the order stays the same.
+**Below the strip:** the daily challenge, then the suggestion for today, so the first screen shows what to do next. Your progress comes last.
+
+**Fold cards to one line:** the boss card, Your progress and the suggestion each have a small ⌃ button that folds them to a single line, such as "Your progress · 4 of 15 muscle goals · 60% of cardio · Nov 16–22". Tap the line to open the card again. Your progress starts folded, since Stats has the same numbers in full; open it once and it stays open. Forged remembers which cards you folded or opened (across devices when you're signed in), and the order stays the same.
 
 ## The You tab
 
@@ -160,7 +161,7 @@ Weeks run Monday to Sunday. Each week is judged by the goals in effect that week
 
 Your first week is never penalised. Total XP never goes below 0, but penalties can take you down a level.
 
-The at-a-glance strip on Today shows this week's workout days, what you'll earn by hitting your goal, what you'll lose if you fall short (days left always count today), and last week's result.
+The at-a-glance strip on Today shows this week's workout days, what you'll earn by hitting your goal, what you'll lose if you fall short (days left always count today), and last week's result with any penalties named.
 
 The **History** tab has an XP chart for the selected range:
 
@@ -284,7 +285,7 @@ The app reports your XP, matching what you see in Forged, and the database check
 
 The Today tab shows an idea for what to train, worked out from your week so far. It's only a suggestion, so train whatever feels right.
 
-- **At a glance:** the card shows the focus and one line, for example "Legs · 5 exercises · about 18 sets · +20 XP", with **Start this session** and **See the plan** under it and the other ideas (including **Cardio** when you're behind on it) on one line at the bottom. **See the plan** opens everything below (the reasons, the exercises, XP within reach and the cardio note) in place, and **Hide the plan** folds it again. Tapping **Next** in the at-a-glance strip opens the plan and scrolls to the card. When there's no session to start, the details show straight away.
+- **At a glance:** the card shows the focus and one line, for example "Legs · 5 exercises · about 18 sets · +283 XP", with **Start this session** and **See the plan** under it and the other ideas (including **Cardio** when you're behind on it) on one line at the bottom. **See the plan** opens everything below (the reasons, the exercises, XP within reach and the cardio note) in place, and **Hide the plan** folds it again. The XP is for the whole session at the suggested weights (the workout and its sets), plus any muscle goals it would meet. When there's no session to start, the details show straight away.
 
 - **The focus:** Push, Pull, Legs or Core. It's the group with the most sets still to go toward this week's goals, counting only muscles that have had at least two days' rest. A lift counts as training a muscle whether it's a main or a helper muscle.
 - **Late in the week** (Saturday and Sunday), it favours the goals closest to being met instead: the group with the most muscles 5 sets or less from their goal. Those are the ones a session can still finish, and each finished goal is worth XP. The card says so when this applies.
@@ -300,6 +301,7 @@ The Today tab shows an idea for what to train, worked out from your week so far.
   - Exercises new to you: a set count only, with a tip to pick a weight you can manage for 8–12 reps.
 - **Start this session:** opens gym mode on its Plan step with those exercises and set counts filled in, each marked "Suggested:" with the reason (the note isn't saved). Change anything, then **Start workout**. If you've already lifted today, they're added to that workout. Prefer one form? **Edit as a list** on the Plan step switches to it, and every set you fill in there is saved. A suggested exercise left without reps is skipped.
 - **XP within reach:** the parts of the game today's workout can move forward.
+  - **The session itself:** for example "The session itself: about 18 sets at the suggested weights for +243 XP".
   - **A running boss fight:** what's left, the time left and the reward, for example "Boss fight: Road Wraith. 3.2 mi to go, 21h 40m left. Win for +1,100 XP", with a **Log a run** or **Log stairs** button. For a sets boss it says how many sets the suggested session adds.
   - **Workout days:** if you haven't trained today and are short of your days goal, what training today earns, for example "Training today reaches your 4-day goal for +50 XP and a 2-week streak (+20 XP)". If the goal is out of reach, it says each day you train still saves 40 XP in missed-day penalties.
   - **Muscle goals:** which goals the suggested session would finish, for example "This session would meet the lats and biceps goals for +40 XP", plus the +100 XP bonus when it would finish every muscle goal.
