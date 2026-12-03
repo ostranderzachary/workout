@@ -36,6 +36,31 @@ drop policy if exists "Own profile" on public.profiles;
 create policy "Own profile" on public.profiles for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
+-- Limits, so one account can't fill the shared database or slow down everyone's leaderboard: a workout of at most
+-- 64 KB (a big one is a few KB), goals of at most 2 MB and settings of at most 64 KB, and at most 20,000 workouts per
+-- person (more than five a day for ten years). Rows already saved aren't rechecked.
+alter table public.workouts drop constraint if exists workouts_size_ok;
+alter table public.workouts add constraint workouts_size_ok
+  check (octet_length(data::text) <= 65536 and char_length(id) <= 100) not valid;
+alter table public.profiles drop constraint if exists profiles_size_ok;
+alter table public.profiles add constraint profiles_size_ok
+  check (coalesce(octet_length(goals::text), 0) <= 2097152 and coalesce(octet_length(prefs::text), 0) <= 65536) not valid;
+
+create or replace function public.forged_workouts_limit() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if not exists (select 1 from public.workouts w where w.user_id = new.user_id and w.id = new.id)
+     and (select count(*) from public.workouts w where w.user_id = new.user_id) >= 20000 then
+    raise exception 'This account holds the most workouts it can (20,000).' using errcode = '54000';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists workouts_limit on public.workouts;
+create trigger workouts_limit before insert on public.workouts
+  for each row execute function public.forged_workouts_limit();
+
 -- Keep updated_at current on every change.
 create or replace function public.forged_touch_updated_at() returns trigger
 language plpgsql set search_path = '' as $$

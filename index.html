@@ -1348,6 +1348,7 @@ const CH_TARGETS_V1 = { pushup: 100, squat: 100, plank: 180, vsit: 100 };
 const sameTargets = (a, b) => !!a && CH_ITEMS.every(it => Number(a[it.k]) === b[it.k]);
 const CH_XP = { done: 50, streakStep: 10, streakMax: 50, missed: 15 };
 const isDay = k => typeof k === "string" && /^\d{4}-\d{2}-\d{2}$/.test(k);
+const own = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 const chNums = (o, pos) => { const r = {}; for (const it of CH_ITEMS) { const v = Math.round(Number(o && o[it.k]) || 0); if (pos ? v > 0 : true) r[it.k] = Math.max(0, v); } return r; };
 const normCh = c => {
   if (!c || typeof c !== "object") return null;
@@ -1368,7 +1369,7 @@ const normCh = c => {
 const normGoals = g => {
   const f = g && g.per !== "week" ? 7 : 1;
   const sets = { ...DEFAULT_GOALS.sets };
-  if (g && g.sets) for (const [m, v] of Object.entries(g.sets)) sets[m] = Math.round((Number(v) || 0) * f * 10) / 10;
+  if (g && g.sets && typeof g.sets === "object") for (const [m, v] of Object.entries(g.sets)) if (own(MUSCLES, m)) sets[m] = Math.round((Number(v) || 0) * f * 10) / 10;
   return { per: "week", sets, cardio: g && g.cardio != null ? (Number(g.cardio) || 0) * f : DEFAULT_GOALS.cardio,
     distance: g && g.distance != null ? Math.max(0, Number(g.distance) || 0) : DEFAULT_GOALS.distance,
     stairs: g && g.stairs != null ? Math.max(0, Math.round(Number(g.stairs) || 0)) : DEFAULT_GOALS.stairs,
@@ -1399,10 +1400,13 @@ const SB = {
   url: "https://yljrwexzjcsnsqpjmehi.supabase.co",
   key: "sb_publishable_ica3u_SuPCaoqtLTGLM5Cw_NpDV0FZ-", // public by design; the database's row rules keep data private
   lib: "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js",
+  // The library's fingerprint: the browser refuses the file if the CDN ever serves anything else. Update it with the version.
+  sri: "sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK",
   authKey: "forged.auth"
 };
 const inClaude = () => !!(window.claude && typeof window.claude.use === "function");
 const SETUP_CODES = ["PGRST205", "PGRST106", "42P01", "42501"]; // missing tables or permissions: the SQL hasn't been run
+const REFUSED_CODES = ["23514", "54000"]; // over the account's limits (schema.sql): retrying would never work
 
 const Store = {
   mode: "local", col: null, cb: null,
@@ -1487,7 +1491,7 @@ const Store = {
   loadLib() {
     if (window.supabase && window.supabase.createClient) return Promise.resolve(window.supabase);
     return this.libP || (this.libP = new Promise((res, rej) => {
-      const el = document.createElement("script"); el.src = SB.lib; el.async = true;
+      const el = document.createElement("script"); el.src = SB.lib; el.integrity = SB.sri; el.crossOrigin = "anonymous"; el.async = true;
       el.onload = () => (window.supabase ? res(window.supabase) : rej(new Error("Sign-in didn't load. Try again.")));
       el.onerror = () => { this.libP = null; el.remove(); rej(new Error("Can't reach the sign-in service. Check your connection and try again.")); };
       document.head.appendChild(el);
@@ -1559,19 +1563,27 @@ const Store = {
     if (this.mode !== "cloud" || !this.sb) return;
     if (this.syncing) { this.again = true; return; }
     this.syncing = true; this.status();
-    const uid = this.user.id, sb = this.sb, gone = () => !this.user || this.user.id !== uid;
+    const uid = this.user.id, sb = this.sb, gone = () => !this.user || this.user.id !== uid, refused = new Set();
     try {
       while (this.cache.outbox.length) {
         const o = this.cache.outbox[0];
         const r = o.op === "save" ? await sb.from("workouts").upsert({ user_id: uid, id: o.id, data: o.body })
           : o.op === "remove" ? await sb.from("workouts").delete().eq("user_id", uid).eq("id", o.id)
           : await sb.from("profiles").upsert({ user_id: uid, [o.op]: o.body });
+        if (r.error && REFUSED_CODES.includes(r.error.code)) {
+          // Refused for good (too large, or the account is full): let it go and say so, rather than hold up every later change
+          const j = this.cache.outbox.indexOf(o); if (j >= 0) this.cache.outbox.splice(j, 1);
+          this.writeCache();
+          refused.add(r.error.code === "54000" ? `Not saved to your account: ${r.error.message}` : "A change was too large for your account and wasn't saved there.");
+          continue;
+        }
         if (r.error) throw r.error;
         if (gone()) return;
         const i = this.cache.outbox.indexOf(o); // a newer change to the same item may have replaced it meanwhile
         if (i >= 0) this.cache.outbox.splice(i, 1);
         this.writeCache();
       }
+      if (refused.size) toast([...refused].join(" "));
       const rows = [];
       for (let from = 0; ; from += 1000) { // the API returns at most 1,000 rows per request
         const { data, error } = await sb.from("workouts").select("id,data").order("id").range(from, from + 999);
@@ -1609,7 +1621,8 @@ const Store = {
   },
   // The account's settings win, except that anything done on this device stays done (the tour, the theme pick,
   // hiding the checklist) and bosses already announced here aren't announced again. Any difference goes back up.
-  applyPrefs(p) {
+  applyPrefs(raw) {
+    const p = cleanPrefs(raw);
     this.cache.prefs = p;
     const m = { ...p };
     for (const k of DONE_FLAGS) if (prefs[k]) m[k] = true;
@@ -2377,7 +2390,28 @@ function themeGroups() {
   const rest = Object.keys(THEMES).filter(k => !listed.has(k));
   return [...THEME_GROUPS.map(([n, ks]) => [n, ks.filter(k => THEMES[k])]), ...(rest.length ? [["More", rest]] : [])].filter(([, ks]) => ks.length);
 }
-const themeKey = () => (THEMES[prefs.theme] ? prefs.theme : "got");
+const themeKey = () => (own(THEMES, prefs.theme) ? prefs.theme : "got");
+/* Settings that come from outside the page (this device's storage, a backup, the account) are checked before they're
+   used: each is a known value of the right type or it's left out, so a damaged or tampered backup can't put anything
+   unexpected on the page. */
+function cleanPrefs(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return {};
+  const out = { ...p }, PER = ["day", "week", "month", "year", "all"], obj = v => v && typeof v === "object" && !Array.isArray(v);
+  const keep = (k, ok) => { if (k in out && !ok(out[k])) delete out[k]; };
+  keep("theme", v => own(THEMES, v));
+  keep("unit", v => v === "lb" || v === "kg");
+  keep("dist", v => v === "mi" || v === "km");
+  keep("activity", v => own(CARDIO, v));
+  keep("rest", v => Number.isFinite(v) && v >= 15 && v <= 600);
+  for (const k of ["restSound", "levelVoice", "tourDone", "themeChosen", "onboardHidden"]) keep(k, v => typeof v === "boolean");
+  keep("period", v => PER.includes(v));
+  keep("sugHidden", isDay);
+  if ("fold" in out) out.fold = obj(out.fold) ? Object.fromEntries(Object.entries(out.fold).filter(([k, v]) => /^[A-Za-z]+$/.test(k) && v === true)) : {};
+  if ("periods" in out) out.periods = obj(out.periods) ? Object.fromEntries(Object.entries(out.periods).filter(([t, v]) => ["maps", "stats", "history"].includes(t) && PER.includes(v))) : {};
+  if ("bossSeen" in out) out.bossSeen = Array.isArray(out.bossSeen) ? out.bossSeen.filter(t => Number.isInteger(t) && t > 0) : [];
+  return out;
+}
+prefs = cleanPrefs(prefs);
 let TITLES = THEMES[themeKey()].titles;
 function setTheme(k) { prefs.theme = k; savePrefs(); TITLES = THEMES[themeKey()].titles; }
 const blurbFor = t => (TITLES.find(x => x[1] === t) || [])[2] || "";
@@ -2389,7 +2423,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 // One shared formatter: calling toLocaleString on every number was the slowest part of a redraw. Same output.
 const NUM_FMT = new Intl.NumberFormat();
 const fmt = n => NUM_FMT.format(Math.round(n * 10) / 10);
-const distUnit = () => prefs.dist || "mi";
+const distUnit = () => (prefs.dist === "km" ? "km" : "mi");
 const toUnit = (d, from) => { const to = distUnit(); return from === to ? d : from === "km" ? d / 1.609344 : d * 1.609344; };
 /* Running, walking and hiking are measured by pace (min per mi/km); cycling by speed. */
 const RATE = { run: "pace", walk: "pace", hike: "pace", cycle: "speed" };
@@ -2553,7 +2587,7 @@ function render() {
     ? `<div class="banner"><span><strong>No workouts yet.</strong> Log your first lifts or cardio and the maps fill in.</span><span class="banner-actions"><button class="btn small primary" type="button" data-act="log">Log lifts</button><button class="btn small" type="button" data-act="cardio">Log cardio</button><button class="btn small" type="button" data-act="goals">Set goals</button></span></div>` : "";
 
   // Lifting map
-  const unit = (list.find(w => w.unit) || {}).unit || prefs.unit || "lb";
+  const unit = (list.find(w => w.unit) || {}).unit || wtUnit();
   const vol = c.volume >= 10000 ? `${fmt(c.volume / 1000)}k` : fmt(c.volume);
   const withGoal = M_IDS.filter(m => liftTarget(m) > 0), met = withGoal.filter(m => c.lift[m].v >= liftTarget(m)).length;
   $("liftStats").innerHTML = [["Workouts", c.liftCount], ["Sets", c.sets], [`Volume ${unit}`, vol], ["Goals met", `${met}/${withGoal.length}`]]
@@ -3057,7 +3091,7 @@ function personalRecords(list) {
   }
   return best;
 }
-const wtUnit = () => prefs.unit || "lb";
+const wtUnit = () => (prefs.unit === "kg" ? "kg" : "lb");
 const showWt = lb => `${fmt(wtUnit() === "kg" ? lb / LB_PER_KG : lb)} ${wtUnit()}`;
 const shortDate = ds => { const d = parse(ds); return `${MON[d.getMonth()]} ${d.getDate()}`; };
 function bestLine(name) {
@@ -4058,7 +4092,7 @@ const restoredNote = () => {
 };
 function openSheet(kind, w) {
   S.error = ""; S.confirmDel = false; S.sheet = kind; S.draftBase = null; S.restoredAt = null;
-  if (kind === "lift") { S.draft = w && !w.sample ? JSON.parse(JSON.stringify(w)) : { id: null, date: defaultDate(), name: "", unit: prefs.unit || "lb", exercises: [newEx()] }; S.draft.cItems = dayCardio(S.draft.date); }
+  if (kind === "lift") { S.draft = w && !w.sample ? JSON.parse(JSON.stringify(w)) : { id: null, date: defaultDate(), name: "", unit: wtUnit(), exercises: [newEx()] }; S.draft.cItems = dayCardio(S.draft.date); }
   if (kind === "cardio") S.draft = w && !w.sample
     ? { id: w.id, kind: "cardio", date: w.date, items: [cItem(w)] } // one session, opened from History
     : { id: null, kind: "cardio", date: defaultDate(), items: [w ? { ...cItem(w), id: null, createdAt: null } : cItem()] };
@@ -5422,6 +5456,8 @@ const lbErr = e => {
   return m || "Something went wrong. Try again.";
 };
 const lbNameOk = n => n.length >= 2 && n.length <= 24 && !/[<>]/.test(n);
+// What you typed, without hidden characters that would let one name pass for another (the database refuses them too)
+const lbCleanName = v => String(v || "").replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g, "").trim().replace(/\s+/g, " ");
 async function lbLoad(board, force) {
   const st = S.lb; if (!st || Store.mode !== "cloud") return;
   const have = st.data[board];
@@ -5453,7 +5489,7 @@ function lbSheet() {
   if (Store.mode !== "cloud") {
     return sheetFrame("Leaderboard", `<div class="lb-hero">${TROPHY_SVG}</div>
       <p class="pick-intro">See how your training stacks up against everyone on Forged: this week, this month, all time and bosses defeated.</p>
-      <p class="note">Sign in to see the boards and join with a display name. Others only see your name, title, level and scores, never your email or workouts.</p>`,
+      <p class="note">Sign in to see the boards and join with a display name. Others only see your name, title, level, scores, streak and how many workouts you've logged, never your email or the workouts themselves.</p>`,
       `<div class="right"><button class="btn" type="button" data-act="close">Not now</button><button class="btn primary" type="button" data-act="lb-signin">Sign in</button></div>`);
   }
   const board = st.tab, d = st.data[board] || { loading: true }, rows = d.rows || [], joined = !!Store.lbRow;
@@ -5492,7 +5528,7 @@ async function lbAction(a) {
   if (a.act === "lb-signin") return openSheet("account", null);
   if (a.act === "lb-refresh") return lbLoad(st.tab, true);
   if (a.act === "lb-join" || a.act === "lb-rename") {
-    const name = (($("lbName") || {}).value || "").trim().replace(/\s+/g, " ");
+    const name = lbCleanName(($("lbName") || {}).value);
     st.name = name; st.err = "";
     if (!lbNameOk(name)) { st.err = "Names need 2–24 characters and can't include < or >."; return renderSheet(); }
     st.busy = true; renderSheet();
@@ -5604,7 +5640,7 @@ function profileHTML() {
       <li class="prof-row"><span><b>Display name</b><small>${on ? "Shown on the leaderboard" : "Used only on the leaderboard"}</small></span>
         ${on && !pr.editing ? `<span class="prof-val"><b>${esc(row.display_name)}</b><button class="btn small ghost" type="button" data-act="prof-edit">Change</button></span>` : !on ? `<span class="prof-val muted">${loading ? "Loading…" : "Not set"}</span>` : ""}</li>
       ${on && pr.editing ? field : ""}
-      <li class="prof-row"><span><b>Show me on the leaderboard</b><small>${on ? "Others see your name, title, level and scores, never your email or workouts" : loading ? "Checking…" : "Turn on to pick a name and join"}</small></span>
+      <li class="prof-row"><span><b>Show me on the leaderboard</b><small>${on ? "Others see your name, title, level, scores, streak and how many workouts you've logged, never your email or the workouts themselves" : loading ? "Checking…" : "Turn on to pick a name and join"}</small></span>
         <button type="button" class="switch" role="switch" aria-checked="${on}" aria-label="Show me on the leaderboard" data-act="prof-toggle"${loading || pr.busy ? " disabled" : ""}><span></span></button></li>
       ${!on && pr.editing ? field : ""}
       ${pr.confirmLeave ? `<li class="prof-confirm"><span>Leave the leaderboard? Your entry is removed, and you can rejoin any time.</span>
@@ -5632,7 +5668,7 @@ async function profAction(a) {
     return after();
   }
   if (a.act === "prof-save" || a.act === "prof-join") {
-    const name = (($("profName") || {}).value || "").trim().replace(/\s+/g, " ");
+    const name = lbCleanName(($("profName") || {}).value);
     pr.name = name;
     if (!lbNameOk(name)) { pr.err = "Names need 2–24 characters and can't include < or >."; renderSheet(); return focusName(); }
     pr.busy = true; renderSheet();
@@ -5727,9 +5763,9 @@ function cleanWorkout(w) {
   const base = { id: w.id, date: w.date, createdAt: Number.isFinite(Number(w.createdAt)) ? Number(w.createdAt) : +parse(w.date), name: typeof w.name === "string" ? w.name : "" };
   if (w.kind === "cardio") {
     const minutes = num(w.minutes);
-    return minutes > 0 ? { ...base, kind: "cardio", activity: CARDIO[w.activity] ? w.activity : "run", minutes, distance: num(w.distance), distUnit: w.distUnit === "km" ? "km" : "mi", stories: Math.round(num(w.stories)) } : null;
+    return minutes > 0 ? { ...base, kind: "cardio", activity: own(CARDIO, w.activity) ? w.activity : "run", minutes, distance: num(w.distance), distUnit: w.distUnit === "km" ? "km" : "mi", stories: Math.round(num(w.stories)) } : null;
   }
-  const mus = a => Array.isArray(a) ? a.filter(m => MUSCLES[m]) : [];
+  const mus = a => Array.isArray(a) ? a.filter(m => own(MUSCLES, m)) : [];
   const exercises = (Array.isArray(w.exercises) ? w.exercises : []).filter(x => x && typeof x === "object").map(x => ({
     name: typeof x.name === "string" && x.name.trim() ? x.name.trim() : "Exercise", p: mus(x.p), s: mus(x.s),
     sets: (Array.isArray(x.sets) ? x.sets : []).filter(st => st && Number(st.reps) > 0).map(st => ({ reps: num(st.reps), weight: num(st.weight) }))
@@ -5804,7 +5840,8 @@ async function applyImport(mode) {
     if (g) { await Store.saveGoals(g); S.goals = normGoals(g); S.goalsSaved = true; }
 
     if (mode === "replace" && data.prefs) {
-      for (const k of BACKUP_PREFS) if (data.prefs[k] != null) prefs[k] = data.prefs[k];
+      const bp = cleanPrefs(data.prefs);
+      for (const k of BACKUP_PREFS) if (bp[k] != null) prefs[k] = bp[k];
       savePrefs(); setTheme(themeKey());
     }
     S.importPending = null;

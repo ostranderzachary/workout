@@ -274,11 +274,11 @@ A global leaderboard for signed-in users, with four tabs:
 
 Your own row is highlighted, even if you're outside the top 100, and the top of the board shows your rank, for example "#2 of 42 players this week".
 
-**Joining is opt-in.** Pick a display name (2–24 characters, unique). Others only see your name, title, level and scores, never your email or workouts. You can change the name or leave any time. Your entry updates itself as you train.
+**Joining is opt-in.** Pick a display name (2–24 characters, unique). Others only see your name, title, level, scores, streak and how many workouts you've logged, never your email or the workouts themselves. You can change the name or leave any time. Your entry updates itself as you train.
 
 **Finding it:** a card on the Today tab shows your weekly rank. There's also the **trophy** at the top, a **Leaderboard** row on the You tab and **Leaderboard** in the desktop sidebar. The Claude artifact version doesn't have a leaderboard, because it doesn't use Supabase.
 
-The app reports your XP, matching what you see in Forged, and the database checks every number against what your logged workouts, weekly bonuses, daily challenge days (up to 100 XP of bonus each, plus 10 XP a set up to 40 sets) and boss fights in that period could earn. **After this update, run [`supabase/leaderboard.sql`](supabase/leaderboard.sql) again** (SQL Editor, paste, Run) so the check counts challenge XP, and counts weeks (for weekly bonuses and the streak) from your first challenge day as well as your first workout; it's safe to run again. Anything above that is capped, and the level is recalculated, so the numbers can't be inflated by editing the app. The setup is in [`supabase/leaderboard.sql`](supabase/leaderboard.sql), run once in the SQL Editor after `schema.sql`.
+The app reports your XP, matching what you see in Forged, and the database checks every number against what your logged workouts, weekly bonuses, daily challenge days (up to 100 XP of bonus each, plus 10 XP a set up to 40 sets) and boss fights in that period could earn. **After this update, run [`supabase/leaderboard.sql`](supabase/leaderboard.sql) again** (SQL Editor, paste, Run) so the check counts challenge XP, and counts weeks (for weekly bonuses and the streak) from your first challenge day as well as your first workout; it's safe to run again. Anything above that is capped, and the level is recalculated, so the numbers can't be inflated by editing the app. It can't tell a real workout from a made-up one, though: like any leaderboard built on what people log, someone who logs fake workouts can climb it. The setup is in [`supabase/leaderboard.sql`](supabase/leaderboard.sql), run once in the SQL Editor after `schema.sql`.
 
 ## Suggestion for today
 
@@ -385,4 +385,14 @@ On another phone or browser, choose **Import backup** and pick that file. Forged
 
 Nothing changes until you pick one.
 
-A damaged or hand-edited backup still imports. Each workout is tidied on the way in: values that aren't numbers become 0, negative numbers become 0, unknown muscles are dropped, an unknown cardio activity becomes a run, sets with no reps are skipped and an exercise with no name is called "Exercise". A workout that can't be read (no date, no sets, cardio with no minutes) is left out, and the summary says how many: "…and 2 workouts that couldn't be read and will be left out". Damaged weigh-ins, goal history and boss fights are skipped the same way.
+A damaged or hand-edited backup still imports. Each workout is tidied on the way in: values that aren't numbers become 0, negative numbers become 0, unknown muscles are dropped, an unknown cardio activity becomes a run, sets with no reps are skipped and an exercise with no name is called "Exercise". A workout that can't be read (no date, no sets, cardio with no minutes) is left out, and the summary says how many: "…and 2 workouts that couldn't be read and will be left out". Damaged weigh-ins, goal history and boss fights are skipped the same way. Settings in a backup are checked too: only known values (lb or kg, mi or km, a real theme and activity, a rest timer of 15 seconds to 10 minutes and so on) are restored, and anything else is ignored.
+
+## Security and privacy
+
+- **Your data is yours:** the database's row rules let each signed-in person read and change only their own workouts, goals and settings. The public key in `index.html` alone gets nothing. Others only see what you put on the leaderboard, and only if you join it.
+- **Nothing you or a backup brings in runs as code:** names and every setting are shown as plain text, and settings from a backup or another device are checked against the values Forged knows before they're used.
+- **The sign-in library is pinned:** Forged loads one exact version of the Supabase library and checks its fingerprint (`SB.sri` in `index.html`), so the browser refuses it if the CDN ever serves anything else. When you update the version, update the fingerprint with it.
+- **Limits per account:** a workout can be up to 64 KB (a big one is a few KB), goals up to 2 MB, settings up to 64 KB, and an account can hold 20,000 workouts. This keeps one account from filling the shared database or slowing the leaderboard for everyone. If a change ever goes over, Forged says so and carries on syncing everything else, rather than getting stuck.
+- **Leaderboard names** can't contain `<` `>`, control characters or invisible characters (zero-width spaces, right-to-left overrides), so one name can't pass for another. Forged removes invisible characters as you save a name.
+
+**After this update, run both SQL files again** in the Supabase SQL Editor: [`supabase/schema.sql`](supabase/schema.sql) (the account limits), then [`supabase/leaderboard.sql`](supabase/leaderboard.sql) (the name rules). Both are safe to run again; entries already saved aren't rechecked.

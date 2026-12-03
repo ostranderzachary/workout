@@ -7,8 +7,8 @@
 --   missed-day penalties). The app works these out and reports them; this database checks every number against what
 --   the logged workouts, weekly bonuses, daily challenges and boss fights could earn, caps anything above that, and
 --   recomputes the level. If the app hasn't reported a period yet, its workout XP is used instead.
--- * Joining is opt-in. Others only ever see your display name, title, level and scores: never your email
---   or your workouts.
+-- * Joining is opt-in. Others only ever see your display name, title, level, scores, streak and how many workouts
+--   you've logged: never your email or the workouts themselves.
 
 -- ---------- Workout XP, matching the app ----------
 -- Lifting: 25 + 10-15 XP per set for the first 40 sets (heavier sets a little more, up to 15 at 400 lb).
@@ -81,9 +81,26 @@ create table if not exists public.leaderboard (
   constraint leaderboard_name_ok check (
     char_length(display_name) between 2 and 24
     and display_name = btrim(display_name)
-    and display_name !~ '[<>[:cntrl:]]'),
-  constraint leaderboard_text_ok check (char_length(title) <= 40 and char_length(theme) <= 40)
+    and display_name !~ '[<>[:cntrl:]\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]'),
+  constraint leaderboard_text_ok check (
+    char_length(title) <= 40 and char_length(theme) <= 40
+    and title !~ '[<>[:cntrl:]\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]'
+    and theme !~ '[<>[:cntrl:]\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]')
 );
+
+-- Names, titles and themes are shown to everyone: no < >, control characters, or invisible characters (zero-width
+-- spaces, right-to-left overrides and the like) that would let one name pass for another. Boards set up before this
+-- get the same rules; entries already saved aren't rechecked.
+alter table public.leaderboard drop constraint if exists leaderboard_name_ok;
+alter table public.leaderboard add constraint leaderboard_name_ok check (
+    char_length(display_name) between 2 and 24
+    and display_name = btrim(display_name)
+    and display_name !~ '[<>[:cntrl:]\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]') not valid;
+alter table public.leaderboard drop constraint if exists leaderboard_text_ok;
+alter table public.leaderboard add constraint leaderboard_text_ok check (
+    char_length(title) <= 40 and char_length(theme) <= 40
+    and title !~ '[<>[:cntrl:]\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]'
+    and theme !~ '[<>[:cntrl:]\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]') not valid;
 
 -- Weekly and monthly XP as the app shows them, with the Monday of that week and the 1st of that month.
 alter table public.leaderboard add column if not exists week_xp integer not null default 0;
