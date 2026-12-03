@@ -390,10 +390,20 @@ button.pl-row { cursor: pointer; }
 .cal-dow { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding-bottom: 2px; }
 .cal-day { position: relative; aspect-ratio: 1; min-height: 38px; border-radius: 10px; border: 0; background: var(--bg); color: var(--fg); font: inherit; display: grid; place-items: center; padding: 0; cursor: pointer; }
 .cal-day.blank { background: none; cursor: default; }
-.cal-day:disabled { opacity: .35; cursor: default; }
+.cal-day.adj .cd-n, .cal-day.adj .cd-marks { opacity: .45; }
+.cal-day:disabled { background: color-mix(in srgb, var(--bg) 35%, transparent); cursor: default; }
+.cal-day:disabled .cd-n { opacity: .35; }
+/* The days of the range shown (a day or a week): a line under them */
+.cal-day.inr::after { content: ""; position: absolute; left: -2px; right: -2px; bottom: -3px; height: 2px; background: var(--h5); pointer-events: none; }
+.cal-day.inr-s::after { left: 3px; border-radius: 2px 0 0 2px; }
+.cal-day.inr-e::after { right: 3px; border-radius: 0 2px 2px 0; }
 .cal-day .cd-n { font-size: 14px; font-weight: 600; line-height: 1; margin-bottom: 6px; }
 .cal-day.h1 { background: var(--h1); } .cal-day.h2 { background: var(--h2); }
 .cal-day.h3 { background: var(--h3); color: #0b1a0f; } .cal-day.h4 { background: var(--h4); color: #0b1a0f; }
+/* Days from the months either side: there to complete the weeks, faded */
+.cal-day.adj { color: var(--fg); background: color-mix(in srgb, var(--bg) 50%, transparent); }
+.cal-day.adj.h1 { background: color-mix(in srgb, var(--h1) 40%, var(--bg)); } .cal-day.adj.h2 { background: color-mix(in srgb, var(--h2) 40%, var(--bg)); }
+.cal-day.adj.h3 { background: color-mix(in srgb, var(--h3) 40%, var(--bg)); } .cal-day.adj.h4 { background: color-mix(in srgb, var(--h4) 40%, var(--bg)); }
 .cal-day.neg { box-shadow: inset 0 -3px 0 var(--danger); }
 .cal-day.today { box-shadow: inset 0 0 0 2px var(--h5), 0 0 14px color-mix(in srgb, var(--h5) 30%, transparent); }
 .cal-day.sel { outline: 2px solid var(--fg); outline-offset: 1px; }
@@ -2540,15 +2550,33 @@ function useRange() {
   const cr = S.ranges[document.body.dataset.tab];
   if (cr) { S.period = cr.period; S.anchor = cr.anchor; } else { S.period = "week"; S.anchor = today(); }
 }
-// In History, the calendar follows the range: changing the range shows its month there too
-function calFollow() {
-  const cr = S.ranges.history; if (document.body.dataset.tab !== "history" || cr.period === "all") return;
-  const r = rangeFor(cr.period, cr.anchor, data()), d = cr.period === "year" && cr.anchor.getFullYear() === today().getFullYear() ? today() : r.end < today() ? r.end : today();
-  const m = new Date(d.getFullYear(), d.getMonth(), 1);
-  if (!S.calMonth || +S.calMonth !== +m) { S.calMonth = m; S.calSel = null; }
+/* In History, the calendar and the range move together. A new range shows its month on the calendar and picks a day
+   in it: today if it's in the range, or else the latest day in it with anything logged. Picking a day outside the
+   range moves the range to it. There's one details panel: under the calendar, or under the XP chart when you tap a bar.
+   S.calSel is the day picked (or null), S.xpPick a week or month bar picked on the XP chart (Year and All), and S.hAt
+   where the panel shows ("cal" or "xp"). */
+const monthOf = d => new Date(d.getFullYear(), d.getMonth(), 1);
+function calInit() {
+  const cr = S.ranges.history, r = rangeFor(cr.period, cr.anchor, data()), t = today(), tk = ymd(t), s0 = ymd(r.start), e0 = ymd(r.end);
+  const active = S.workouts.filter(w => !w.sample).map(w => w.date).concat(chRepDays()).filter(k => k >= s0 && k <= e0 && k <= tk).sort();
+  S.calSel = tk >= s0 && tk <= e0 ? tk : active.length ? active[active.length - 1] : null;
+  S.xpPick = null; S.hAt = "cal";
+  S.calMonth = cr.period === "month" ? monthOf(r.start) : monthOf(S.calSel ? parse(S.calSel) : r.end < t ? r.end : t);
 }
-// After saving a workout, the tab you're on (if it has a range) moves to show it
-function rangeTo(d) { const cr = S.ranges[document.body.dataset.tab]; if (cr) cr.anchor = d; }
+function calFollow() { if (document.body.dataset.tab === "history") calInit(); }
+// Pick a day on the calendar (or a day's bar): the range moves to it if it's outside
+function pickDay(k) {
+  const cr = S.ranges.history, r = rangeFor(cr.period, cr.anchor, data());
+  S.calSel = k; S.xpPick = null; S.hAt = "cal";
+  if (k < ymd(r.start) || k > ymd(r.end)) { cr.anchor = parse(k); if (cr.period === "month") S.calMonth = monthOf(parse(k)); }
+  render();
+}
+// After saving a workout, the tab you're on (if it has a range) moves to show it; in History, that day is picked
+function rangeTo(d) {
+  const cr = S.ranges[document.body.dataset.tab]; if (!cr) return;
+  cr.anchor = d;
+  if (document.body.dataset.tab === "history") { calInit(); S.calSel = ymd(d); S.calMonth = monthOf(d); }
+}
 function render() {
   useRange();
   const list = data();
@@ -3094,40 +3122,52 @@ function bestLine(name) {
 /* XP over the range on screen: workout XP, weekly bonuses stacked on top, penalties below zero.
    One bar per day up to a month; per week for a year; per month beyond that. */
 /* ---------- History calendar: a month at a glance, shaded by XP, with lifting and cardio marks; tap a day for its details ---------- */
-function renderCalendar() {
-  const el = $("calendar"); if (!el) return;
-  const t = today(), cur = new Date(t.getFullYear(), t.getMonth(), 1);
-  const m0 = S.calMonth || cur; S.calMonth = m0;
-  const y = m0.getFullYear(), mo = m0.getMonth(), n = new Date(y, mo + 1, 0).getDate(), lead = (new Date(y, mo, 1).getDay() + 6) % 7;
-  const isCur = +m0 === +cur, todayK = ymd(t), mk = d => ymd(new Date(y, mo, d));
-  // Per day: lifting and cardio counts, and all XP (workouts, bonuses, boss rewards, penalties), as on the XP chart
+// Per day: lifting and cardio counts, and all XP (workouts, bonuses, boss rewards, penalties), as on the XP chart
+function calDays() {
   const by = {}, L = xpLedger(S.workouts), day = k => (by[k] = by[k] || { lift: 0, cardio: 0, ch: false, xp: 0, work: 0, bonus: 0, pen: 0 });
   for (const w of S.workouts) { if (w.sample) continue; const d = day(w.date); if (isCardio(w)) d.cardio++; else d.lift++; d.xp += xpFor(w); d.work += xpFor(w); }
   for (const e of L.entries) { const d = day(e.date); d.xp += e.xp; if (e.work) d.work += e.xp; else if (e.xp > 0) d.bonus += e.xp; else d.pen += e.xp; }
   for (const k of chDoneDays()) day(k).ch = true;
-  const keys = Array.from({ length: n }, (_, i) => mk(i + 1)), max = Math.max(1, ...keys.map(k => (by[k] ? by[k].xp : 0)));
-  if (S.calSel === undefined) S.calSel = isCur ? todayK : null;
-  const sel = S.calSel && S.calSel.slice(0, 7) === keys[0].slice(0, 7) ? S.calSel : null;
-  const cells = Array.from({ length: lead }, () => `<span class="cal-day blank" aria-hidden="true"></span>`).concat(keys.map((k, i) => {
-    const d = by[k], future = k > todayK, lv = d && d.xp > 0 ? Math.min(4, Math.ceil((d.xp / max) * 4)) : 0;
+  return by;
+}
+// The calendar's cells: whole weeks, Monday to Sunday, with the days of the months either side filled in
+function calGrid(m0) {
+  const lead = (m0.getDay() + 6) % 7, n = new Date(m0.getFullYear(), m0.getMonth() + 1, 0).getDate(), first = addDays(m0, -lead);
+  return Array.from({ length: Math.ceil((lead + n) / 7) * 7 }, (_, i) => ymd(addDays(first, i)));
+}
+// One day's details: where its XP came from, with buttons to log more on it
+function dayPanel(k, id, by = calDays()) {
+  const d = by[k], dt = parse(k), lab = `${DOW[dt.getDay()]}, ${MON[dt.getMonth()]} ${dt.getDate()}`;
+  const log = k <= ymd(today()) ? `<div class="btn-row cal-log"><button class="btn small" type="button" data-callog="lift" data-day="${k}">+ Log lifts</button><button class="btn small" type="button" data-callog="cardio" data-day="${k}">+ Log cardio</button></div>` : "";
+  return (d && (d.lift || d.cardio || d.ch || d.xp)
+    ? xpItemsHTML({ k, work: d.work, bonus: d.bonus, pen: d.pen }, "day", lab, ymd, id)
+    : `<div class="xp-items" id="${id}"><div class="xi-head"><b>${esc(lab)}</b></div><p class="note" style="margin:4px 0 0">Nothing logged on this day.</p></div>`) + log;
+}
+function renderCalendar() {
+  const el = $("calendar"); if (!el) return;
+  if (!S.calMonth) calInit();
+  const t = today(), cur = monthOf(t), m0 = S.calMonth;
+  const y = m0.getFullYear(), mo = m0.getMonth(), mKey = ymd(m0).slice(0, 7);
+  const isCur = +m0 === +cur, todayK = ymd(t);
+  const by = calDays(), grid = calGrid(m0), keys = grid.filter(k => k.slice(0, 7) === mKey), max = Math.max(1, ...grid.map(k => (by[k] ? by[k].xp : 0)));
+  const sel = S.calSel && grid.includes(S.calSel) ? S.calSel : null;
+  // The line under the range shown: the day or week (or a week picked on the XP chart)
+  const cr = S.ranges.history, hr = rangeFor(cr.period, cr.anchor, data());
+  const band = S.xpPick && S.xpPick.by === "week" ? [S.xpPick.k, ymd(addDays(parse(S.xpPick.k), 6))] : cr.period === "day" || cr.period === "week" ? [ymd(hr.start), ymd(hr.end)] : null;
+  const cells = grid.map(k => {
+    const dt = parse(k), adj = k.slice(0, 7) !== mKey, d = by[k], future = k > todayK, lv = d && d.xp > 0 ? Math.min(4, Math.ceil((d.xp / max) * 4)) : 0;
+    const inr = band && k >= band[0] && k <= band[1];
     const parts = d ? [d.lift ? plural(d.lift, "lifting workout") : "", d.cardio ? plural(d.cardio, "cardio session") : "", d.ch ? "daily challenge done" : "", d.xp ? `${d.xp > 0 ? "+" : "−"}${Math.abs(d.xp).toLocaleString()} XP` : ""].filter(Boolean) : [];
-    const label = `${DOW[parse(k).getDay()]}, ${MON[mo]} ${i + 1}: ${parts.length ? parts.join(", ") : "nothing logged"}${k === todayK ? " (today)" : ""}`;
-    return `<button type="button" class="cal-day${lv ? ` h${lv}` : ""}${d && d.xp < 0 && !d.lift && !d.cardio && !d.ch ? " neg" : ""}${k === todayK ? " today" : ""}${k === sel ? " sel" : ""}" data-cal="${k}"${future ? " disabled" : ""} aria-label="${esc(label)}" aria-pressed="${k === sel}">
-      <span class="cd-n num">${i + 1}</span><span class="cd-marks" aria-hidden="true">${d && d.lift ? `<i class="l"></i>` : ""}${d && d.cardio ? `<i class="c"></i>` : ""}${d && d.ch ? `<i class="x"></i>` : ""}</span></button>`;
-  }));
-  // Month totals
+    const label = `${DOW[dt.getDay()]}, ${MON[dt.getMonth()]} ${dt.getDate()}: ${parts.length ? parts.join(", ") : "nothing logged"}${k === todayK ? " (today)" : ""}`;
+    return `<button type="button" class="cal-day${lv ? ` h${lv}` : ""}${d && d.xp < 0 && !d.lift && !d.cardio && !d.ch ? " neg" : ""}${k === todayK ? " today" : ""}${k === sel ? " sel" : ""}${adj ? " adj" : ""}${inr ? ` inr${k === band[0] ? " inr-s" : ""}${k === band[1] ? " inr-e" : ""}` : ""}" data-cal="${k}"${future ? " disabled" : ""} aria-label="${esc(label)}" aria-pressed="${k === sel}">
+      <span class="cd-n num">${dt.getDate()}</span><span class="cd-marks" aria-hidden="true">${d && d.lift ? `<i class="l"></i>` : ""}${d && d.cardio ? `<i class="c"></i>` : ""}${d && d.ch ? `<i class="x"></i>` : ""}</span></button>`;
+  });
+  // The month's totals (its own days only), named so they can't be mistaken for the range's
   const inM = keys.map(k => by[k]).filter(Boolean), wdays = inM.filter(d => d.lift || d.cardio || d.ch).length;
   const lifts = inM.reduce((a, d) => a + d.lift, 0), cardios = inM.reduce((a, d) => a + d.cardio, 0), chs = inM.filter(d => d.ch).length, xp = inM.reduce((a, d) => a + d.xp, 0);
-  const sum = wdays ? `<b>${plural(wdays, "workout day")}</b> · ${plural(lifts, "lifting workout")} · ${plural(cardios, "cardio session")}${chs ? ` · ${plural(chs, "daily challenge")}` : ""} · <b>${xp >= 0 ? "+" : "−"}${Math.abs(xp).toLocaleString()} XP</b>` : `Nothing logged in ${MONTHS[mo]} yet.`;
-  // The selected day
-  let detail = `<p class="note" style="margin:10px 0 0">Tap a day to see what you did.</p>`;
-  if (sel) {
-    const d = by[sel], lab = `${DOW[parse(sel).getDay()]}, ${MON[mo]} ${Number(sel.slice(8))}`;
-    const log = sel <= todayK ? `<div class="btn-row cal-log"><button class="btn small" type="button" data-callog="lift">+ Log lifts</button><button class="btn small" type="button" data-callog="cardio">+ Log cardio</button></div>` : "";
-    detail = d && (d.lift || d.cardio || d.ch || d.xp)
-      ? xpItemsHTML({ k: sel, work: d.work, bonus: d.bonus, pen: d.pen }, "day", lab, ymd, "calItems") + log
-      : `<div class="xp-items" id="calItems"><div class="xi-head"><b>${esc(lab)}</b></div><p class="note" style="margin:4px 0 0">Nothing logged on this day.</p></div>${log}`;
-  }
+  const sum = wdays ? `${MONTHS[mo]}${isCur ? " so far" : ""}: <b>${plural(wdays, "workout day")}</b>${lifts ? ` · ${plural(lifts, "lifting workout")}` : ""}${cardios ? ` · ${plural(cardios, "cardio session")}` : ""}${chs ? ` · ${plural(chs, "daily challenge")}` : ""} · <b>${xp >= 0 ? "+" : "−"}${Math.abs(xp).toLocaleString()} XP</b>` : `Nothing logged in ${MONTHS[mo]}${isCur ? " yet" : ""}.`;
+  // The picked day's details, unless they're showing under the XP chart
+  const detail = S.hAt === "xp" ? "" : sel ? dayPanel(sel, "calItems", by) : `<p class="note" style="margin:10px 0 0">Tap a day to see what you did.</p>`;
   el.innerHTML = `<div class="cal-head">
       <button class="iconbtn" type="button" data-calnav="-1" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <b class="cal-title" aria-live="polite">${MONTHS[mo]} ${y}</b>
@@ -3139,17 +3179,22 @@ function renderCalendar() {
     <p class="cal-sum num">${sum}</p>
     ${detail}`;
 }
+// The calendar's arrows: on Month they move the range too (the calendar's month is the range); otherwise they just
+// look through the months. Today goes back to today, range and all.
 function calShift(dir) {
-  const t = today(), cur = new Date(t.getFullYear(), t.getMonth(), 1), m = S.calMonth || cur;
+  const t = today(), cur = monthOf(t), m = S.calMonth || cur;
   const next = dir === 0 ? cur : new Date(m.getFullYear(), m.getMonth() + dir, 1);
   if (next > cur) return;
-  S.calMonth = next; S.calSel = +next === +cur ? ymd(t) : null; renderCalendar();
+  if (dir === 0) { S.calMonth = cur; return pickDay(ymd(t)); }
+  const cr = S.ranges.history;
+  if (cr.period === "month") { cr.anchor = next; calInit(); return render(); }
+  S.calMonth = next; renderCalendar();
 }
+const logOn = b => (b.dataset.callog === "lift" ? openLift(b.dataset.day) : openCardio(b.dataset.day));
 $("calendar").addEventListener("click", e => {
   const nav = e.target.closest("[data-calnav]"); if (nav) return calShift(Number(nav.dataset.calnav));
-  const c = e.target.closest("[data-cal]"); if (c) { S.calSel = c.dataset.cal; return renderCalendar(); }
-  const lg = e.target.closest("[data-callog]");
-  if (lg && S.calSel) return lg.dataset.callog === "lift" ? openLift(S.calSel) : openCardio(S.calSel);
+  const c = e.target.closest("[data-cal]"); if (c) return pickDay(c.dataset.cal);
+  const lg = e.target.closest("[data-callog]"); if (lg) return logOn(lg);
   const wb = e.target.closest("[data-w]");
   if (wb) { const w = S.workouts.find(x => x.id === wb.dataset.w); if (w) openWorkout(w); }
 });
@@ -3191,8 +3236,7 @@ function renderXpChart(r) {
   const xLabel = (b, i) => by === "day" ? (buckets.length <= 7 ? DOW[b.d.getDay()].slice(0, 1) : String(b.d.getDate())) : by === "week" ? MON[addDays(b.d, 3).getMonth()] : MON[b.d.getMonth()] + (b.d.getMonth() === 0 || i === 0 ? ` ${String(b.d.getFullYear()).slice(2)}` : "");
   const tipOf = b => `${labelOf(b)}: ${b.work + b.bonus + b.pen} XP` + (b.bonus || b.pen ? ` (${b.work} from workouts${b.bonus ? `, +${b.bonus} bonus` : ""}${b.pen ? `, −${-b.pen} penalty` : ""})` : "");
   S.xpRange = r;
-  let selB = buckets.find(b => b.k === S.xpSel);
-  if (!selB) selB = buckets.find(b => b.k === keyOf(today()) && (b.work || b.bonus || b.pen)) || [...buckets].reverse().find(b => b.work || b.bonus || b.pen);
+  const selB = S.xpPick && S.xpPick.by === by ? buckets.find(b => b.k === S.xpPick.k) : S.calSel ? buckets.find(b => b.k === keyOf(parse(S.calSel))) : null;
   const bars = buckets.map((b, i) => {
     const x = (L + slot * i + (slot - bw) / 2).toFixed(1), parts = [];
     if (b.work) parts.push(`<rect class="xb-work" x="${x}" y="${Y(b.work).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(0) - Y(b.work)).toFixed(1)}" rx="2"/>`);
@@ -3200,7 +3244,7 @@ function renderXpChart(r) {
     if (b.pen) parts.push(`<rect class="xb-pen" x="${x}" y="${Y(0).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(b.pen) - Y(0)).toFixed(1)}" rx="2"/>`);
     const tip = tipOf(b);
     const lab = i % every === 0 ? `<text class="w-tick" x="${(L + slot * i + slot / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(xLabel(b, i))}</text>` : "";
-    return `<g class="xb-g${selB && selB.k === b.k ? " sel" : ""}" data-k="${b.k}" data-tip="${esc(tip)}"><title>${esc(tip)}</title><rect class="xb-hit" x="${(L + slot * i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${ih}"/>${parts.join("")}</g>${lab}`;
+    return `<g class="xb-g${selB && selB.k === b.k ? " sel" : ""}" data-k="${b.k}" data-by="${by}" data-tip="${esc(tip)}"><title>${esc(tip)}</title><rect class="xb-hit" x="${(L + slot * i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${ih}"/>${parts.join("")}</g>${lab}`;
   }).join("");
   const has = k => buckets.some(b => b[k]);
   $("xpChart").innerHTML = `<p class="xp-sum num"><b>${total.toLocaleString()} XP</b> ${esc(S.period === "all" ? "in total" : S.period === "day" ? "on this day" : `in this ${S.period}`)} · best ${unitWord}: ${esc(labelOf(best).replace(/^Week of /, ""))} (${(best.work + best.bonus + best.pen).toLocaleString()} XP)</p>
@@ -3211,7 +3255,7 @@ function renderXpChart(r) {
     <p class="chart-readout" id="xpReadout" aria-live="polite">${esc(selB ? tipOf(selB) : "Tap a bar to see its details.")}</p>
     <p class="xp-legend"><span><i class="xb-work"></i>Workouts</span>${has("bonus") ? `<span><i class="xb-bonus"></i>Bonuses and bosses</span>` : ""}${has("pen") ? `<span><i class="xb-pen"></i>Penalties</span>` : ""}</p>
     ${explain("xp", `One bar per ${unitWord}. Tap one to list its XP.`)}
-    ${selB ? xpItemsHTML(selB, by, labelOf(selB), keyOf) : ""}`;
+    ${selB && S.hAt === "xp" ? (by === "day" ? dayPanel(selB.k, "xpItems") : xpItemsHTML(selB, by, labelOf(selB), keyOf)) : ""}`;
 }
 /* Where each XP in a bar came from: every workout (broken down into its parts), bonus, boss reward and penalty. */
 function xpParts(w) {
@@ -3262,9 +3306,20 @@ function chartTap(containerId, selector, readoutId, remember) {
     $(readoutId).textContent = g.dataset.tip;
   });
 }
+// Tapping a bar picks it everywhere: its day (or week, or month) on the calendar, and its details right under the chart.
+// The page is held still, so the chart stays under your finger when the panel above it closes.
 $("xpChart").addEventListener("click", e => {
   const g = e.target.closest("[data-k]");
-  if (g) { S.xpSel = g.dataset.k; renderXpChart(S.xpRange); return; }
+  if (g) {
+    const k = g.dataset.k, by = g.dataset.by, top = $("xpChart").getBoundingClientRect().top;
+    if (by === "day") { S.calSel = k; S.xpPick = null; if (!calGrid(S.calMonth || monthOf(today())).includes(k)) S.calMonth = monthOf(parse(k)); }
+    else { S.xpPick = { k, by }; S.calSel = null; S.calMonth = monthOf(by === "week" ? addDays(parse(k), 3) : parse(k + "-01")); }
+    S.hAt = "xp";
+    renderCalendar(); renderXpChart(S.xpRange);
+    const dy = $("xpChart").getBoundingClientRect().top - top; if (Math.abs(dy) > 1) window.scrollBy(0, dy);
+    return;
+  }
+  const lg = e.target.closest("[data-callog]"); if (lg) return logOn(lg);
   const wb = e.target.closest("[data-w]"); if (!wb) return;
   const w = S.workouts.find(x => x.id === wb.dataset.w); if (w) openWorkout(w);
 });
