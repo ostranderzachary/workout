@@ -752,11 +752,11 @@ body[data-sheet="gym"] .toast { bottom: auto; top: calc(10px + env(safe-area-ins
 .gym-cur-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .gym-cur-h b { font-family: var(--font-display); font-size: 20px; text-transform: uppercase; letter-spacing: .03em; }
 .gym-cur-h small { color: var(--muted); font-size: 13px; }
-.gym-io { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gym-io { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .gym-io .lbl { display: block; margin-bottom: 4px; }
-.gym-io .stepper { grid-template-columns: 48px minmax(0, 1fr) 48px; }
+.gym-io .stepper { grid-template-columns: 44px minmax(0, 1fr) 44px; }
 .gym-io .stp { min-height: 64px; font-size: 28px; }
-.gym-io .inp { font-size: 30px; font-weight: 700; font-family: var(--font-display); padding: 6px 2px; }
+.gym-io .inp { font-size: 28px; font-weight: 700; font-family: var(--font-display); padding: 6px 2px; }
 .gym-done { width: 100%; min-height: 60px; margin-top: 12px; font-size: 20px; font-weight: 800; }
 .gym-skip { display: block; margin: 10px auto 0; }
 .gym-complete { margin-top: 12px; padding: 14px; border: 1px solid var(--h3); border-radius: 14px; text-align: center; }
@@ -909,8 +909,8 @@ body:not([data-tab="you"]) [data-tab="you"] { display: none !important; }
 .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 7px 13px; font-weight: 600; font-size: 14px; }
 .chip[aria-pressed="true"] { background: var(--ink-btn); color: var(--ink-btn-fg); border-color: var(--ink-btn); }
 .chip:not([aria-pressed="true"]):hover { background: var(--raised); }
-.withunit { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; align-items: center; }
-.withunit .tag { padding: 8px 10px; font-size: 13px; }
+.unitseg { display: flex; gap: 6px; margin-top: 6px; }
+.unitseg .tag { padding: 6px 12px; font-size: 13px; min-height: 32px; }
 .goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; margin-top: 6px; }
 .goal { display: grid; grid-template-columns: minmax(0,1fr) 132px 66px; gap: 8px; align-items: center; font-size: 14px; }
 .goal .inp { padding: 7px 4px; }
@@ -976,7 +976,7 @@ details.how p { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field label, .lbl { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .inp { width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 16px; }
-.row2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); gap: 10px; }
+.row2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.4fr); gap: 10px; align-items: start; }
 .ex { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 12px; display: grid; gap: 10px; }
 .ex-top { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: end; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
@@ -5492,8 +5492,8 @@ function cItemHTML(it, i, { many, rm, planned } = {}) {
 }
 const cDistField = (it, i) => it.activity === "stairs"
   ? `<div class="field"><label for="c-stories-${i}">Stories climbed <small>±5</small></label>${stepper(`<input class="inp num" id="c-stories-${i}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(it.stories ?? "")}" data-ci="${i}:stories">`, 5, "stories by 5")}</div>`
-  : `<div class="field"><label for="c-dist-${i}">Distance · optional <small>±0.5</small></label><div class="withunit">${stepper(`<input class="inp num" id="c-dist-${i}" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(it.distance)}" data-ci="${i}:distance">`, 0.5, "distance by 0.5")}
-    ${["mi", "km"].map(u => `<button type="button" class="tag ${it.distUnit === u ? "p" : ""}" data-cunit="${u}" data-i="${i}">${u}</button>`).join("")}</div></div>`;
+  : `<div class="field"><label for="c-dist-${i}">Distance · optional <small>±0.5</small></label>${stepper(`<input class="inp num" id="c-dist-${i}" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(it.distance)}" data-ci="${i}:distance">`, 0.5, "distance by 0.5")}
+    <div class="unitseg" role="group" aria-label="Distance unit">${["mi", "km"].map(u => `<button type="button" class="tag ${it.distUnit === u ? "p" : ""}" data-cunit="${u}" data-i="${i}" aria-pressed="${it.distUnit === u}">${u}</button>`).join("")}</div></div>`;
 function cardioSheet(d) {
   const dw = d.cont ? dayWord(d.date) : "";
   const title = d.cont ? (dw === "today" ? "Today's cardio" : dw === "yesterday" ? "Yesterday's cardio" : `Cardio · ${esc(dw)}`) : d.id ? "Edit cardio" : "Log cardio";
