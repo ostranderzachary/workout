@@ -2484,12 +2484,18 @@ function compute(list, r) {
     }
   }
   const ch = S.goals && S.goals.challenge;
-  if (ch && ch.days) for (const [k, d] of Object.entries(ch.days)) if (k >= s && k <= e) for (const it of CH_ITEMS) {
-    const n = Math.round(((Number(d[it.k]) || 0) / it.per) * 2) / 2, L = LIB[it.ex];
-    if (!n || !L) continue;
-    add(lift, L[0], n, 1, `${it.name} · daily challenge`); add(lift, L[1], n, 0.5, `${it.name} · daily challenge`);
+  let chCount = 0, chSets = 0; // daily challenge days with any sets, and those sets
+  if (ch && ch.days) for (const [k, d] of Object.entries(ch.days)) if (k >= s && k <= e) {
+    let day = 0;
+    for (const it of CH_ITEMS) {
+      const n = Math.round(((Number(d[it.k]) || 0) / it.per) * 2) / 2, L = LIB[it.ex];
+      if (!n || !L) continue;
+      day += n;
+      add(lift, L[0], n, 1, `${it.name} · daily challenge`); add(lift, L[1], n, 0.5, `${it.name} · daily challenge`);
+    }
+    if (day) { chCount++; chSets += day; }
   }
-  return { ws, lift, card, liftCount, sets, volume, cardioCount, minutes, distance, stories, byActivity };
+  return { ws, lift, card, liftCount, sets, volume, cardioCount, minutes, distance, stories, byActivity, chCount, chSets };
 }
 
 /* ---------- Render ---------- */
@@ -2618,7 +2624,7 @@ function render() {
   const unit = (list.find(w => w.unit) || {}).unit || wtUnit();
   const vol = c.volume >= 10000 ? `${fmt(c.volume / 1000)}k` : fmt(c.volume);
   const withGoal = M_IDS.filter(m => liftTarget(m) > 0), met = withGoal.filter(m => c.lift[m].v >= liftTarget(m)).length;
-  $("liftStats").innerHTML = [["Workouts", c.liftCount], ["Sets", c.sets], [`Volume ${unit}`, vol], ["Goals met", `${met}/${withGoal.length}`]]
+  $("liftStats").innerHTML = [["Workouts", c.liftCount + c.chCount], ["Sets", fmt(c.sets + c.chSets)], [`Volume ${unit}`, vol], ["Goals met", `${met}/${withGoal.length}`]]
     .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${esc(k)}</span></div>`).join("");
   $("liftBodies").className = "bodies" + (S.selLift ? " has-sel" : "");
   const liftTips = Object.fromEntries(M_IDS.map(m => [m, `${MUSCLES[m]}: ${fmt(c.lift[m].v)} of ${liftTarget(m) ? fmt(liftTarget(m)) : "–"} sets (${liftSt[m].txt})`]));
@@ -3808,7 +3814,7 @@ async function drawOverview(x, K) {
 
   // This week's numbers
   panel(400, 150);
-  const tiles = [["Workouts", String(c.ws.length)], ["Workout days", wk && wk.target ? `${wk.days}/${wk.target}` : String([...workoutDays(S.workouts)].filter(k => k >= ymd(weekStart(today()))).length)],
+  const tiles = [["Workouts", String(c.ws.length + c.chCount)], ["Workout days", wk && wk.target ? `${wk.days}/${wk.target}` : String([...workoutDays(S.workouts)].filter(k => k >= ymd(weekStart(today()))).length)],
     ["Week streak", String(wk ? wk.streak : 0)], ["Total XP", info.total >= 1e5 ? `${fmt(info.total / 1000)}k` : info.total.toLocaleString()]];
   tiles.forEach(([k, v], i) => {
     const tx = 80 + i * 245;
