@@ -53,7 +53,7 @@ The app is split into five sections: Today, Maps, Stats, History and You. On pho
 - **Flame** (left): the Forged mark, a forge flame in the heat-map greens. Tap it to go back to Today.
 - **Crown:** your boss fights. It glows and shows a badge with the number waiting when a boss is ready.
 - **Trophy:** the leaderboard (on the web; not in the Claude artifact version).
-- **Level:** your level (and title on wider screens). Tap it for the Level screen: XP, **How to earn XP** (a list grouped into every workout, weekly bonuses, boss fights and missed days, one rule a line with the XP on the right), titles and title theme.
+- **Level:** your level (and title on wider screens). Tap it for the Level screen: XP, **How to earn XP** (a one-line summary, then a card each for **Workouts**, **Weekly goals**, **Daily challenge** (marked On or Off), **Boss fights** and **Losing XP**, one rule a line with the XP on the right and any detail underneath; set XP by weight shows as chips, from bodyweight +10 to 400+ lb +15, with worked examples such as "15 sets at 135 lb ≈ +220 XP" and how much XP levels 2, 5 and 10 need), titles and title theme.
 - **Profile** (phones only; You is in the sidebar on wider screens): opens the You tab. It shows your initial once you're signed in. The sync status is a quiet line under your email on the You tab's Account row (red only when Forged can't reach your account), and in full on the Account screen.
 
 - **Today:** the leaderboard card, the at-a-glance strip with your level, the daily challenge, the suggestion for today, the boss, the get-started checklist and your progress summary (folded until you open it).
